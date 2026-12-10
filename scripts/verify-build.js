@@ -203,4 +203,41 @@ if (failures > 0) {
   console.error(`BUILD VERIFICATION FAILED (${failures} error(s)).`);
   process.exit(1);
 }
-console.log('BUILD VERIFICATION PASSED (0 errors).');
+
+// 8. Assemble clean Vercel static output directory (`public/`) with ONLY public frontend assets
+const publicDir = path.join(root, 'public');
+fs.rmSync(publicDir, { recursive: true, force: true });
+fs.mkdirSync(publicDir, { recursive: true });
+
+const publicFiles = [
+  'index.html',
+  'style.css',
+  'app.js',
+  'translations.js',
+  'search-directory.js',
+  'sw.js',
+  'manifest.json',
+  'privacy.html',
+  'terms.html',
+  'favicon.png',
+  'apple-touch-icon.png',
+  'icon-192.png',
+  'icon-512.png',
+  'icon-maskable.png',
+  'radiora-logo-1024.png'
+];
+
+for (const file of publicFiles) {
+  const src = path.join(root, file);
+  if (fs.existsSync(src)) {
+    fs.copyFileSync(src, path.join(publicDir, file));
+  }
+}
+
+const assetsSrc = path.join(root, 'assets');
+if (fs.existsSync(assetsSrc)) {
+  fs.cpSync(assetsSrc, path.join(publicDir, 'assets'), { recursive: true });
+}
+
+pass(`Assembled clean Vercel output directory: public/ (${publicFiles.length} root files + assets/)`);
+console.log('\nBUILD VERIFICATION PASSED (0 errors).');

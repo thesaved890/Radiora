@@ -6,5 +6,5 @@ Thumbs.db
 .env.local
 .env.*.local
 validation-key.txt
-public/validation-key.txt
+public/
 radiora_logo_source.png
