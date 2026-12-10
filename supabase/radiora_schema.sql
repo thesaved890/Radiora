@@ -11,9 +11,12 @@ CREATE TABLE IF NOT EXISTS public.radiora_users (
   username TEXT NOT NULL,
   avatar_data_url TEXT,
   preferred_lang TEXT NOT NULL DEFAULT 'en' CHECK (preferred_lang IN ('en', 'fr')),
+  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE INDEX IF NOT EXISTS idx_radiora_users_last_seen ON public.radiora_users (last_seen_at DESC);
 
 -- 2. Verified Pi Network micro-payments (strictly Pi-denominated, zero fiat)
 CREATE TABLE IF NOT EXISTS public.radiora_payments (
@@ -74,8 +77,12 @@ CREATE TABLE IF NOT EXISTS public.radiora_livechat_messages (
   username TEXT NOT NULL,
   flag TEXT NOT NULL DEFAULT '🌍',
   country TEXT NOT NULL DEFAULT 'Global',
+  station_id TEXT NOT NULL DEFAULT '',
   station_name TEXT NOT NULL DEFAULT '',
   body TEXT NOT NULL CHECK (char_length(body) BETWEEN 1 AND 280),
+  reply_to_id UUID,
+  reply_to_user TEXT,
+  reply_to_excerpt TEXT,
   is_superchat BOOLEAN NOT NULL DEFAULT FALSE,
   amount_pi NUMERIC(18, 7),
   payment_id TEXT REFERENCES public.radiora_payments(payment_id),

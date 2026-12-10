@@ -26,7 +26,8 @@ const handlers = {
   '/api/profile': require('./api/profile'),
   '/api/notifications': require('./api/notifications'),
   '/api/livechat': require('./api/livechat'),
-  '/api/ping': require('./api/ping')
+  '/api/ping': require('./api/ping'),
+  '/api/presence': require('./api/presence')
 };
 
 const MIME_TYPES = {

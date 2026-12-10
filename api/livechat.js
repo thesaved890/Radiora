@@ -1,11 +1,13 @@
-// GET/POST /api/livechat — Real On-Air & Debates messages (zero fake messages, anti-scam link filter, @mention Pi Notifications)
+// GET/POST/DELETE /api/livechat — Clean On-Air & Debates (100% free, zero links, WhatsApp replies, real online presence, permanent delete)
 const {
   getSessionFromRequest,
   containsExternalLink,
   sendPiInAppNotification,
   setApiHeaders
 } = require('./_lib/pi');
-const { isSupabaseConfigured, selectRows, insertRow, upsertRow } = require('./_lib/supabase');
+const { isSupabaseConfigured, selectRows, insertRow, upsertRow, deleteRows } = require('./_lib/supabase');
+
+const ONLINE_WINDOW_MS = 3 * 60 * 1000; // 3 minutes
 
 function extractMentions(text) {
   const matches = text.match(/@([a-zA-Z0-9_.-]{2,32})/g) || [];
@@ -24,17 +26,71 @@ module.exports = async function handler(req, res) {
   }
 
   if (req.method === 'GET') {
-    setApiHeaders(res, { cacheControl: 'public, s-maxage=5, stale-while-revalidate=30' });
+    setApiHeaders(res, { cacheControl: 'public, s-maxage=4, stale-while-revalidate=15' });
     if (!isSupabaseConfigured()) {
-      return res.status(200).json({ ok: true, messages: [] });
+      return res.status(200).json({ ok: true, messages: [], onlineCount: 0 });
     }
 
-    const listRes = await selectRows(
-      'radiora_livechat_messages',
-      'order=created_at.desc&limit=50'
-    );
-    const rows = (listRes.ok && Array.isArray(listRes.data)) ? listRes.data.reverse() : [];
-    return res.status(200).json({ ok: true, messages: rows });
+    const stationId = (req.query && req.query.stationId) ? String(req.query.stationId).trim() : '';
+    const filter = stationId
+      ? `station_id=eq.${encodeURIComponent(stationId)}&order=created_at.desc&limit=60`
+      : 'order=created_at.desc&limit=60';
+
+    const cutoffIso = new Date(Date.now() - ONLINE_WINDOW_MS).toISOString();
+
+    const [listRes, onlineUsersRes] = await Promise.all([
+      selectRows('radiora_livechat_messages', filter),
+      selectRows('radiora_users', `last_seen_at=gte.${encodeURIComponent(cutoffIso)}&select=pioneer_uid,avatar_data_url`)
+    ]);
+
+    const onlineSet = new Set();
+    const avatarMap = new Map();
+    if (onlineUsersRes.ok && Array.isArray(onlineUsersRes.data)) {
+      for (const u of onlineUsersRes.data) {
+        onlineSet.add(u.pioneer_uid);
+        if (u.avatar_data_url) avatarMap.set(u.pioneer_uid, u.avatar_data_url);
+      }
+    }
+
+    const rows = (listRes.ok && Array.isArray(listRes.data))
+      ? listRes.data.reverse().map((m) => ({
+        ...m,
+        is_online: onlineSet.has(m.pioneer_uid),
+        avatar_data_url: avatarMap.get(m.pioneer_uid) || null
+      }))
+      : [];
+
+    return res.status(200).json({
+      ok: true,
+      messages: rows,
+      onlineCount: onlineSet.size
+    });
+  }
+
+  if (req.method === 'DELETE' || (req.method === 'POST' && req.body && req.body.action === 'delete')) {
+    setApiHeaders(res, { cacheControl: 'no-store' });
+    const session = getSessionFromRequest(req);
+    if (!session) {
+      return res.status(401).json({ error: 'Pi Sign-In required' });
+    }
+
+    const messageId = String((req.body && req.body.id) || (req.query && req.query.id) || '').trim();
+    if (!messageId) {
+      return res.status(400).json({ error: 'Message id is required' });
+    }
+
+    if (isSupabaseConfigured()) {
+      // Strictly scoped to author's own pioneer_uid — impossible to delete another Pioneer's message
+      const delRes = await deleteRows(
+        'radiora_livechat_messages',
+        `id=eq.${encodeURIComponent(messageId)}&pioneer_uid=eq.${encodeURIComponent(session.uid)}`
+      );
+      if (!delRes.ok) {
+        return res.status(502).json({ error: 'Failed to delete message' });
+      }
+    }
+
+    return res.status(200).json({ ok: true, deletedId: messageId });
   }
 
   if (req.method === 'POST') {
@@ -44,7 +100,17 @@ module.exports = async function handler(req, res) {
       return res.status(401).json({ error: 'Pi Sign-In required' });
     }
 
-    const { text, stationName = '', flag = '🌍', country = 'Global' } = req.body || {};
+    const {
+      text,
+      stationId = '',
+      stationName = '',
+      flag = '🌍',
+      country = 'Global',
+      replyToId = null,
+      replyToUser = null,
+      replyToExcerpt = null
+    } = req.body || {};
+
     const cleanText = String(text || '').trim().slice(0, 280);
     if (!cleanText) {
       return res.status(400).json({ error: 'Message text is required' });
@@ -58,6 +124,11 @@ module.exports = async function handler(req, res) {
       });
     }
 
+    const cleanStationId = String(stationId || '').trim().slice(0, 80);
+    const cleanReplyUser = replyToUser ? String(replyToUser).trim().slice(0, 40) : null;
+    const cleanReplyExcerpt = replyToExcerpt ? String(replyToExcerpt).trim().slice(0, 90) : null;
+    const cleanReplyId = (replyToId && /^[0-9a-f-]{36}$/i.test(String(replyToId))) ? String(replyToId) : null;
+
     if (!isSupabaseConfigured()) {
       return res.status(201).json({
         ok: true,
@@ -67,33 +138,40 @@ module.exports = async function handler(req, res) {
           username: `@${session.username}`,
           flag: String(flag).slice(0, 8),
           country: String(country).slice(0, 60),
+          station_id: cleanStationId,
           station_name: String(stationName).slice(0, 120),
           body: cleanText,
+          reply_to_id: cleanReplyId,
+          reply_to_user: cleanReplyUser,
+          reply_to_excerpt: cleanReplyExcerpt,
           is_superchat: false,
+          is_online: true,
           created_at: new Date().toISOString()
         }
       });
     }
 
-    // Server-side 60s anti-spam rate limit per pioneer_uid
+    // Server-side 10s anti-spam cooldown per pioneer_uid (smooth real-time debate cadence)
     const recentRes = await selectRows(
       'radiora_livechat_messages',
-      `pioneer_uid=eq.${encodeURIComponent(session.uid)}&is_superchat=eq.false&order=created_at.desc&limit=1`
+      `pioneer_uid=eq.${encodeURIComponent(session.uid)}&order=created_at.desc&limit=1`
     );
     if (recentRes.ok && Array.isArray(recentRes.data) && recentRes.data[0]) {
       const elapsedSec = Math.floor((Date.now() - new Date(recentRes.data[0].created_at).getTime()) / 1000);
-      if (elapsedSec < 60) {
+      if (elapsedSec < 10) {
         return res.status(429).json({
           error: 'Rate limit active',
-          retryAfterSeconds: 60 - elapsedSec
+          retryAfterSeconds: 10 - elapsedSec
         });
       }
     }
 
+    const nowIso = new Date().toISOString();
     await upsertRow('radiora_users', {
       pioneer_uid: session.uid,
       username: session.username,
-      updated_at: new Date().toISOString()
+      last_seen_at: nowIso,
+      updated_at: nowIso
     }, 'pioneer_uid');
 
     const inserted = await insertRow('radiora_livechat_messages', {
@@ -101,8 +179,12 @@ module.exports = async function handler(req, res) {
       username: `@${session.username}`,
       flag: String(flag).slice(0, 8),
       country: String(country).slice(0, 60),
+      station_id: cleanStationId,
       station_name: String(stationName).slice(0, 120),
       body: cleanText,
+      reply_to_id: cleanReplyId,
+      reply_to_user: cleanReplyUser,
+      reply_to_excerpt: cleanReplyExcerpt,
       is_superchat: false
     });
 
@@ -110,43 +192,54 @@ module.exports = async function handler(req, res) {
       return res.status(502).json({ error: 'Failed to publish message' });
     }
 
-    // Pure-text Pi In-App Notifications for @mentions (zero links, subroute "/")
-    const mentionedUsernames = extractMentions(cleanText).filter(
-      (u) => u !== String(session.username || '').toLowerCase()
-    );
-    if (mentionedUsernames.length > 0) {
-      for (const targetUsername of mentionedUsernames) {
-        try {
-          const userLookup = await selectRows(
-            'radiora_users',
-            `username=ilike.${encodeURIComponent(targetUsername)}&limit=1`
-          );
-          const recipient = userLookup.ok && Array.isArray(userLookup.data) && userLookup.data[0];
-          if (!recipient || recipient.pioneer_uid === session.uid) continue;
+    // Pure-text Pi In-App Notifications for @mentions AND reply recipient (zero links, subroute "/")
+    const notifyTargets = new Set(extractMentions(cleanText));
+    if (cleanReplyUser) {
+      notifyTargets.add(cleanReplyUser.replace(/^@+/, '').toLowerCase());
+    }
+    notifyTargets.delete(String(session.username || '').toLowerCase());
 
-          const notifTitle = 'Radiora — New Mention';
-          const notifBody = `@${session.username} mentioned you in On-Air & Debates. Open Radiora in Pi Browser to join the discussion.`;
-          const piNotify = await sendPiInAppNotification({
-            userUid: recipient.pioneer_uid,
-            title: notifTitle,
-            body: notifBody,
-            subroute: '/'
-          });
+    for (const targetUsername of Array.from(notifyTargets).slice(0, 3)) {
+      try {
+        const userLookup = await selectRows(
+          'radiora_users',
+          `username=ilike.${encodeURIComponent(targetUsername)}&limit=1`
+        );
+        const recipient = userLookup.ok && Array.isArray(userLookup.data) && userLookup.data[0];
+        if (!recipient || recipient.pioneer_uid === session.uid) continue;
 
-          await insertRow('radiora_notifications', {
-            pioneer_uid: recipient.pioneer_uid,
-            type: 'mention',
-            title: notifTitle,
-            body: notifBody,
-            pi_notify_sent: Boolean(piNotify.delivered)
-          });
-        } catch {
-          // Non-blocking best-effort delivery
-        }
+        const isDirectReply = cleanReplyUser && cleanReplyUser.replace(/^@+/, '').toLowerCase() === targetUsername;
+        const notifTitle = isDirectReply ? 'Radiora — New Reply' : 'Radiora — New Mention';
+        const notifBody = isDirectReply
+          ? `@${session.username} replied to your message in On-Air & Debates. Open Radiora in Pi Browser to continue the conversation.`
+          : `@${session.username} mentioned you in On-Air & Debates. Open Radiora in Pi Browser to join the discussion.`;
+
+        const piNotify = await sendPiInAppNotification({
+          userUid: recipient.pioneer_uid,
+          title: notifTitle,
+          body: notifBody,
+          subroute: '/'
+        });
+
+        await insertRow('radiora_notifications', {
+          pioneer_uid: recipient.pioneer_uid,
+          type: isDirectReply ? 'reply' : 'mention',
+          title: notifTitle,
+          body: notifBody,
+          pi_notify_sent: Boolean(piNotify.delivered)
+        });
+      } catch {
+        // Non-blocking best-effort delivery
       }
     }
 
-    return res.status(201).json({ ok: true, message: inserted.data[0] });
+    return res.status(201).json({
+      ok: true,
+      message: {
+        ...inserted.data[0],
+        is_online: true
+      }
+    });
   }
 
   setApiHeaders(res, { cacheControl: 'no-store' });

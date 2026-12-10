@@ -27,7 +27,7 @@
   <script src="https://sdk.minepi.com/pi-sdk.js"></script>
 
   <!-- Stylesheet -->
-  <link rel="stylesheet" href="style.css?v=6.4">
+  <link rel="stylesheet" href="style.css?v=6.5">
 </head>
 <body>
 
@@ -340,75 +340,83 @@
     </div>
 
     <!-- ============================================================
-         ON-AIR & DEBATES PANEL (ZERO FAKE MESSAGES)
+         ON-AIR & DEBATES (CLEAN WHATSAPP-STYLE STREAM, 100% FREE, ZERO CARDS)
          ============================================================ -->
     <div class="livechat-panel" id="livechatPanel">
-      <div class="livechat-header">
+      <div class="livechat-top-bar">
         <button id="backFromLivechatBtn" class="back-nav-btn">
           <span>←</span> <span data-i18n="backToRadio">Back to Radio</span>
         </button>
-        <div class="livechat-title-group">
-          <div class="livechat-title-badge-row">
-            <h2 class="livechat-title" data-i18n="liveChatTitle">Global On-Air &amp; Debates</h2>
-            <span class="livechat-live-pill"><span class="live-dot"></span> LIVE ON-AIR</span>
-          </div>
-          <p class="livechat-subtitle" data-i18n="liveChatSubtitle">
-            Community space for Pioneers and listeners worldwide to discuss live broadcasts.
-          </p>
+        <div class="livechat-top-meta">
+          <span class="livechat-compact-title" data-i18n="liveChatTitle">On-Air &amp; Debates</span>
+          <span id="livechatOnlinePill" class="livechat-online-pill" style="display: none;">
+            <span class="live-dot"></span>
+            <span id="livechatOnlineCount">0</span> <span data-i18n="liveChatOnlineLabel">online</span>
+          </span>
         </div>
       </div>
 
-      <!-- On-Air Dedication Ticker (hidden until a real verified dedication exists) -->
-      <div class="onair-ticker-bar" id="onairTickerBar" style="display: none;">
-        <div class="onair-ticker-tag">
-          <span class="ticker-star">⭐</span>
-          <span data-i18n="liveChatTickerLabel">ON-AIR DEDICATION</span>
+      <!-- Scope Switcher: Global | This Station -->
+      <div class="livechat-scope-bar">
+        <div class="livechat-scope-pills" role="tablist">
+          <button type="button" class="scope-pill active" data-chat-scope="global">
+            🌍 <span data-i18n="liveChatScopeGlobal">Global</span>
+          </button>
+          <button type="button" class="scope-pill" data-chat-scope="station">
+            📻 <span data-i18n="liveChatScopeStation">This Station</span>
+          </button>
         </div>
-        <div class="onair-ticker-viewport">
-          <div class="onair-ticker-content" id="onairTickerContent"></div>
-        </div>
+        <span class="listening-station-chip" id="livechatStationName" data-i18n="liveChatNoStation">No station selected</span>
       </div>
 
-      <!-- Live Feed -->
+      <!-- Clean Frameless Message Stream -->
       <div class="livechat-feed-container">
         <div class="livechat-feed" id="livechatFeed"></div>
       </div>
 
-      <!-- Composer -->
+      <!-- Compact Sticker / Reaction Tray (zero-KB, instant toggle) -->
+      <div class="sticker-tray" id="stickerTray" style="display: none;">
+        <button type="button" class="sticker-btn" data-sticker="🎙️">🎙️</button>
+        <button type="button" class="sticker-btn" data-sticker="🔥">🔥</button>
+        <button type="button" class="sticker-btn" data-sticker="👏">👏</button>
+        <button type="button" class="sticker-btn" data-sticker="🎵">🎵</button>
+        <button type="button" class="sticker-btn" data-sticker="⚽">⚽</button>
+        <button type="button" class="sticker-btn" data-sticker="🌍">🌍</button>
+        <button type="button" class="sticker-btn" data-sticker="💡">💡</button>
+        <button type="button" class="sticker-btn" data-sticker="❤️">❤️</button>
+        <button type="button" class="sticker-btn" data-sticker="😂">😂</button>
+        <button type="button" class="sticker-btn" data-sticker="🙌">🙌</button>
+        <button type="button" class="sticker-btn" data-sticker="📻">📻</button>
+        <button type="button" class="sticker-btn" data-sticker="⭐">⭐</button>
+      </div>
+
+      <!-- Ultra-Compact WhatsApp-Style Reply Quote Strip (shown on swipe/click only) -->
+      <div class="reply-quote-bar" id="replyQuoteBar" style="display: none;">
+        <div class="reply-quote-accent"></div>
+        <div class="reply-quote-content">
+          <span id="replyQuoteUser" class="reply-quote-user"></span>
+          <span id="replyQuoteExcerpt" class="reply-quote-excerpt"></span>
+        </div>
+        <button type="button" id="cancelReplyBtn" class="reply-quote-close" aria-label="Cancel">✕</button>
+      </div>
+
+      <!-- Compact Single-Row Composer (Zero Paid Button, Single Clean Send) -->
       <div class="livechat-composer">
-        <div class="livechat-now-listening-bar" id="livechatNowListeningBar">
-          <div class="listening-indicator">
-            <span class="sound-wave-icon">📻</span>
-            <span class="listening-label" data-i18n="liveChatListeningNow">Listening to:</span>
-            <span class="listening-station-name" id="livechatStationName" data-i18n="liveChatNoStation">No station selected</span>
-          </div>
-          <div class="livechat-char-count"><span id="livechatCharCounter">0</span> / 280</div>
-        </div>
-
-        <div class="livechat-input-wrapper">
-          <textarea 
-            id="livechatInput" 
-            class="livechat-textarea" 
-            placeholder="Share your thoughts on the live broadcast with listeners worldwide..." 
-            rows="2" 
-            maxlength="280"
-          ></textarea>
-        </div>
-
-        <div class="livechat-footer-row">
-          <div class="livechat-notice">
-            <span>🛡️</span>
-            <span data-i18n="liveChatAntiSpamNotice">Respectful discussions • Rate limiting active</span>
-          </div>
-          <div class="livechat-actions">
-            <button id="sendFreeMessageBtn" class="livechat-btn-free">
-              <span>💬</span> <span data-i18n="liveChatSendBtn">Send (Free)</span>
-            </button>
-            <button id="sendSuperChatBtn" class="livechat-btn-superchat">
-              <span>⭐</span> <span data-i18n="liveChatSuperChatBtn">On-Air Dedication (0.00010 π)</span>
-            </button>
-          </div>
-        </div>
+        <button type="button" id="stickerToggleBtn" class="composer-icon-btn" aria-label="Stickers">😊</button>
+        <textarea 
+          id="livechatInput" 
+          class="livechat-textarea" 
+          placeholder="Message..." 
+          rows="1" 
+          maxlength="280"
+        ></textarea>
+        <button type="button" id="sendFreeMessageBtn" class="livechat-btn-send">
+          <span data-i18n="liveChatSendBtn">Send</span>
+        </button>
+      </div>
+      <div class="livechat-micro-footer">
+        <span data-i18n="liveChatAntiSpamNotice">Respectful debates • Links blocked for safety</span>
+        <span class="livechat-char-count"><span id="livechatCharCounter">0</span>/280</span>
       </div>
     </div>
   </section>
@@ -425,9 +433,9 @@
   </footer>
 
   <!-- ============================================================
-       FLOATING AUDIO PLAYER (CLEAN 1-ROW MOBILE LAYOUT)
+       FLOATING AUDIO PLAYER (AUTO-HIDDEN WHEN IDLE + STOP/CLOSE BUTTON)
        ============================================================ -->
-  <div class="player-bar" id="playerBar">
+  <div class="player-bar hidden" id="playerBar">
     <div class="player-inner">
       <div class="player-details">
         <img 
@@ -459,7 +467,7 @@
           <span>🎧</span>
         </button>
 
-        <button id="volumeBoostBtn" class="volume-boost-btn">
+        <button id="volumeBoostBtn" class="volume-boost-btn desktop-only-boost">
           <span>⚡</span><span class="boost-label"> Boost</span>
         </button>
 
@@ -467,6 +475,10 @@
           <span style="font-size: 14px;">🔊</span>
           <input type="range" id="volumeSlider" min="0" max="1" step="0.05" value="0.8" style="width: 80px; accent-color: var(--pi-gold); cursor: pointer;">
         </div>
+
+        <button id="stopStationBtn" class="player-stop-btn" aria-label="Stop and close station">
+          <span>✕</span>
+        </button>
       </div>
     </div>
   </div>
@@ -649,8 +661,8 @@
   </div>
 
   <!-- SCRIPTS (deferred; catalog loads instantaneously via localStorage + Edge CDN /api/stations) -->
-  <script defer src="translations.js?v=6.4"></script>
-  <script defer src="search-directory.js?v=6.4"></script>
-  <script defer src="app.js?v=6.4"></script>
+  <script defer src="translations.js?v=6.5"></script>
+  <script defer src="search-directory.js?v=6.5"></script>
+  <script defer src="app.js?v=6.5"></script>
 </body>
 </html>

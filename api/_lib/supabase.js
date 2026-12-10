@@ -86,10 +86,19 @@ async function updateRows(table, query, patch) {
   });
 }
 
+async function deleteRows(table, query) {
+  return supabaseRequest(table, {
+    method: 'DELETE',
+    query,
+    prefer: 'return=representation'
+  });
+}
+
 module.exports = {
   isSupabaseConfigured,
   selectRows,
   insertRow,
   upsertRow,
-  updateRows
+  updateRows,
+  deleteRows
 };

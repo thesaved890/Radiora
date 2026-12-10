@@ -34,6 +34,7 @@ const jsFiles = [
   'api/notifications.js',
   'api/livechat.js',
   'api/ping.js',
+  'api/presence.js',
   'api/pi/auth.js',
   'api/pi/approve.js',
   'api/pi/complete.js',
