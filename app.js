@@ -2,9 +2,18 @@
 // Bilingual EN | FR (English default) • Pi SDK v2 • Strictly Pi-denominated • Zero Simulation
 
 document.addEventListener("DOMContentLoaded", () => {
-  // Dynamic environment detection (Testnet vs Mainnet)
+  // Dynamic environment detection (Testnet vs Mainnet, including PiNet subdomains)
   const hostname = window.location.hostname.toLowerCase();
-  const isMainnetDomain = hostname.includes("mainnet") || hostname.endsWith(".pinet.com");
+  const isTestnetHost =
+    hostname.includes("testnet") ||
+    hostname.includes("radiorafh0179") ||
+    hostname === "localhost" ||
+    hostname === "127.0.0.1";
+  const isMainnetDomain = !isTestnetHost && (
+    hostname.includes("mainnet") ||
+    hostname.includes("radiorafaw2490") ||
+    hostname.endsWith(".pinet.com")
+  );
   const forceSandbox = window.location.search.includes("sandbox=true");
   const forceMainnet = window.location.search.includes("sandbox=false");
   const isSandbox = forceMainnet ? false : (forceSandbox || !isMainnetDomain);
@@ -303,7 +312,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // Badge officiel avec drapeau national (anti-photos génériques et safe SVG)
   function getFlagFallback(code) {
     const safeCode = encodeURIComponent(code || '📻');
-    return `data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='16' fill='%23140b27' stroke='%23f3b43f' stroke-width='2'/%3E%3Ctext x='50%25' y='64%25' font-size='44' text-anchor='middle'%3E${safeCode}%3C/text%3E%3C/svg%3E`;
+    return `data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='16' fill='%23151a22' stroke='%23e6b84c' stroke-width='2'/%3E%3Ctext x='50%25' y='64%25' font-size='44' text-anchor='middle'%3E${safeCode}%3C/text%3E%3C/svg%3E`;
   }
 
   // Badge régional vectoriel de secours officiel (fallback universel garanti)

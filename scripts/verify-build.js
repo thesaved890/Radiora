@@ -179,8 +179,20 @@ for (const rel of scanFiles) {
     }
   }
 }
+const assetsLogosDir = path.join(root, 'assets', 'logos');
+if (fs.existsSync(assetsLogosDir)) {
+  for (const f of fs.readdirSync(assetsLogosDir)) {
+    if (f.endsWith('.svg')) {
+      const svg = fs.readFileSync(path.join(assetsLogosDir, f), 'utf8');
+      if (/Pi Radio|PiRadio/i.test(svg)) {
+        fail(`Legacy brand "Pi Radio" found in assets/logos/${f}`);
+        scanErrors++;
+      }
+    }
+  }
+}
 if (scanErrors === 0) {
-  pass('Compliance scan passed (0 legacy brand, 0 GCV/fiat, 0 Unsplash, 0 fake email, 0 seeded chat)');
+  pass('Compliance scan passed (0 legacy brand incl. SVGs, 0 GCV/fiat, 0 Unsplash, 0 fake email, 0 seeded chat)');
 }
 
 // 7. Supabase Schema Check
