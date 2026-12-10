@@ -4067,14 +4067,24 @@ document.addEventListener("DOMContentLoaded", () => {
         forceReSignIn();
         return;
       }
-      if (res.status === 400 && data.code === "LINK_BLOCKED") reason = `🛡️ ${tStr("linkBlockedToast")}`;
-      if (res.status === 429) reason = tStr("liveChatRateLimit", { sec: data.retryAfterSeconds || 10 });
-      if (data.code === "SCHEMA_OUTDATED") reason = tStr("liveChatSchemaError");
+      if (res.status === 400 && data.code === "LINK_BLOCKED") {
+        reason = `🛡️ ${tStr("linkBlockedToast")}`;
+      } else if (res.status === 429) {
+        reason = tStr("liveChatRateLimit", { sec: data.retryAfterSeconds || 10 });
+      } else if (data.code === "SCHEMA_OUTDATED") {
+        reason = tStr("liveChatSchemaError");
+      } else if (data.detail || data.code) {
+        reason = `${reason} (${res.status}${data.code ? ` ${data.code}` : ""}${data.detail ? `: ${data.detail}` : ""})`;
+      } else {
+        reason = `${reason} (HTTP ${res.status})`;
+      }
+      console.warn("[Radiora Chat] Send failed:", res.status, data);
       markMessageFailed(localMsg.id);
       showToast(reason, "error");
-    } catch {
+    } catch (err) {
+      console.warn("[Radiora Chat] Network error:", err && err.message);
       markMessageFailed(localMsg.id);
-      showToast(tStr("liveChatSendError"), "error");
+      showToast(`${tStr("liveChatSendError")}${err && err.message ? ` (${err.message})` : ""}`, "error");
     }
   }
 

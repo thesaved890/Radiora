@@ -9,6 +9,13 @@ const { isSupabaseConfigured, selectRows, insertRow, upsertRow, deleteRows } = r
 
 const ONLINE_WINDOW_MS = 3 * 60 * 1000; // 3 minutes
 
+function sanitizeDbError(err) {
+  return String(err || '')
+    .replace(/https?:\/\/\S+/gi, '[url]')
+    .replace(/eyJ[A-Za-z0-9_.-]+/g, '[token]')
+    .slice(0, 140);
+}
+
 function extractMentions(text) {
   const matches = text.match(/@([a-zA-Z0-9_.-]{2,32})/g) || [];
   const unique = new Set();
@@ -29,7 +36,14 @@ module.exports = async function handler(req, res) {
     // Real-time debates: never serve a stale cached list (it would wipe freshly sent messages)
     setApiHeaders(res, { cacheControl: 'no-store' });
     if (!isSupabaseConfigured()) {
-      return res.status(200).json({ ok: true, messages: [], onlineCount: 0 });
+      return res.status(200).json({
+        ok: true,
+        storageOk: false,
+        dbStatus: 503,
+        dbError: 'Supabase not configured',
+        messages: [],
+        onlineCount: 0
+      });
     }
 
     const stationId = (req.query && req.query.stationId) ? String(req.query.stationId).trim() : '';
@@ -61,8 +75,12 @@ module.exports = async function handler(req, res) {
       }))
       : [];
 
+    const dbErrorRaw = (!listRes.ok && listRes.error) || (!onlineUsersRes.ok && onlineUsersRes.error) || '';
     return res.status(200).json({
       ok: true,
+      storageOk: Boolean(listRes.ok && onlineUsersRes.ok),
+      dbStatus: listRes.ok ? onlineUsersRes.status : listRes.status,
+      dbError: dbErrorRaw ? sanitizeDbError(dbErrorRaw) : null,
       messages: rows,
       onlineCount: onlineSet.size
     });
@@ -131,122 +149,130 @@ module.exports = async function handler(req, res) {
     const cleanReplyId = (replyToId && /^[0-9a-f-]{36}$/i.test(String(replyToId))) ? String(replyToId) : null;
 
     if (!isSupabaseConfigured()) {
+      return res.status(503).json({
+        error: 'Database is not configured on server',
+        code: 'DB_NOT_CONFIGURED'
+      });
+    }
+
+    try {
+      // Server-side 10s anti-spam cooldown per pioneer_uid (smooth real-time debate cadence)
+      const recentRes = await selectRows(
+        'radiora_livechat_messages',
+        `pioneer_uid=eq.${encodeURIComponent(session.uid)}&order=created_at.desc&limit=1`
+      );
+      if (recentRes.ok && Array.isArray(recentRes.data) && recentRes.data[0]) {
+        const elapsedSec = Math.floor((Date.now() - new Date(recentRes.data[0].created_at).getTime()) / 1000);
+        if (elapsedSec < 10) {
+          return res.status(429).json({
+            error: 'Rate limit active',
+            retryAfterSeconds: 10 - elapsedSec
+          });
+        }
+      }
+
+      const nowIso = new Date().toISOString();
+      const userUpsert = await upsertRow('radiora_users', {
+        pioneer_uid: session.uid,
+        username: session.username,
+        last_seen_at: nowIso,
+        updated_at: nowIso
+      }, 'pioneer_uid');
+
+      if (!userUpsert.ok) {
+        const errText = String(userUpsert.error || '');
+        const schemaOutdated = /column|schema cache|does not exist/i.test(errText);
+        console.error('[Radiora LiveChat] User upsert failed:', userUpsert.status, errText);
+        return res.status(502).json({
+          error: 'Failed to update Pioneer profile',
+          code: schemaOutdated ? 'SCHEMA_OUTDATED' : 'DB_USER_FAILED',
+          status: userUpsert.status,
+          detail: sanitizeDbError(errText)
+        });
+      }
+
+      const inserted = await insertRow('radiora_livechat_messages', {
+        pioneer_uid: session.uid,
+        username: `@${session.username}`,
+        flag: String(flag).slice(0, 8),
+        country: String(country).slice(0, 60),
+        station_id: cleanStationId,
+        station_name: String(stationName).slice(0, 120),
+        body: cleanText,
+        reply_to_id: cleanReplyId,
+        reply_to_user: cleanReplyUser,
+        reply_to_excerpt: cleanReplyExcerpt,
+        is_superchat: false
+      });
+
+      if (!inserted.ok || !Array.isArray(inserted.data) || !inserted.data[0]) {
+        const errText = String(inserted.error || '');
+        const schemaOutdated = /column|schema cache|does not exist/i.test(errText);
+        console.error('[Radiora LiveChat] Insert failed:', inserted.status, errText);
+        return res.status(502).json({
+          error: 'Failed to publish message',
+          code: schemaOutdated ? 'SCHEMA_OUTDATED' : 'DB_INSERT_FAILED',
+          status: inserted.status,
+          detail: sanitizeDbError(errText)
+        });
+      }
+
+      // Pure-text Pi In-App Notifications for @mentions AND reply recipient (zero links, subroute "/")
+      const notifyTargets = new Set(extractMentions(cleanText));
+      if (cleanReplyUser) {
+        notifyTargets.add(cleanReplyUser.replace(/^@+/, '').toLowerCase());
+      }
+      notifyTargets.delete(String(session.username || '').toLowerCase());
+
+      for (const targetUsername of Array.from(notifyTargets).slice(0, 3)) {
+        try {
+          const userLookup = await selectRows(
+            'radiora_users',
+            `username=ilike.${encodeURIComponent(targetUsername)}&limit=1`
+          );
+          const recipient = userLookup.ok && Array.isArray(userLookup.data) && userLookup.data[0];
+          if (!recipient || recipient.pioneer_uid === session.uid) continue;
+
+          const isDirectReply = cleanReplyUser && cleanReplyUser.replace(/^@+/, '').toLowerCase() === targetUsername;
+          const notifTitle = isDirectReply ? 'Radiora — New Reply' : 'Radiora — New Mention';
+          const notifBody = isDirectReply
+            ? `@${session.username} replied to your message in On-Air & Debates. Open Radiora in Pi Browser to continue the conversation.`
+            : `@${session.username} mentioned you in On-Air & Debates. Open Radiora in Pi Browser to join the discussion.`;
+
+          const piNotify = await sendPiInAppNotification({
+            userUid: recipient.pioneer_uid,
+            title: notifTitle,
+            body: notifBody,
+            subroute: '/'
+          });
+
+          await insertRow('radiora_notifications', {
+            pioneer_uid: recipient.pioneer_uid,
+            type: isDirectReply ? 'reply' : 'mention',
+            title: notifTitle,
+            body: notifBody,
+            pi_notify_sent: Boolean(piNotify.delivered)
+          });
+        } catch {
+          // Non-blocking best-effort delivery
+        }
+      }
+
       return res.status(201).json({
         ok: true,
         message: {
-          id: `msg_${Date.now()}`,
-          pioneer_uid: session.uid,
-          username: `@${session.username}`,
-          flag: String(flag).slice(0, 8),
-          country: String(country).slice(0, 60),
-          station_id: cleanStationId,
-          station_name: String(stationName).slice(0, 120),
-          body: cleanText,
-          reply_to_id: cleanReplyId,
-          reply_to_user: cleanReplyUser,
-          reply_to_excerpt: cleanReplyExcerpt,
-          is_superchat: false,
-          is_online: true,
-          created_at: new Date().toISOString()
+          ...inserted.data[0],
+          is_online: true
         }
       });
-    }
-
-    // Server-side 10s anti-spam cooldown per pioneer_uid (smooth real-time debate cadence)
-    const recentRes = await selectRows(
-      'radiora_livechat_messages',
-      `pioneer_uid=eq.${encodeURIComponent(session.uid)}&order=created_at.desc&limit=1`
-    );
-    if (recentRes.ok && Array.isArray(recentRes.data) && recentRes.data[0]) {
-      const elapsedSec = Math.floor((Date.now() - new Date(recentRes.data[0].created_at).getTime()) / 1000);
-      if (elapsedSec < 10) {
-        return res.status(429).json({
-          error: 'Rate limit active',
-          retryAfterSeconds: 10 - elapsedSec
-        });
-      }
-    }
-
-    const nowIso = new Date().toISOString();
-    await upsertRow('radiora_users', {
-      pioneer_uid: session.uid,
-      username: session.username,
-      last_seen_at: nowIso,
-      updated_at: nowIso
-    }, 'pioneer_uid');
-
-    const inserted = await insertRow('radiora_livechat_messages', {
-      pioneer_uid: session.uid,
-      username: `@${session.username}`,
-      flag: String(flag).slice(0, 8),
-      country: String(country).slice(0, 60),
-      station_id: cleanStationId,
-      station_name: String(stationName).slice(0, 120),
-      body: cleanText,
-      reply_to_id: cleanReplyId,
-      reply_to_user: cleanReplyUser,
-      reply_to_excerpt: cleanReplyExcerpt,
-      is_superchat: false
-    });
-
-    if (!inserted.ok || !Array.isArray(inserted.data) || !inserted.data[0]) {
-      const errText = String(inserted.error || '');
-      const schemaOutdated = /column|schema cache|does not exist/i.test(errText);
-      console.error('[Radiora LiveChat] Insert failed:', inserted.status, schemaOutdated ? 'SCHEMA_OUTDATED' : 'DB_INSERT_FAILED');
-      return res.status(502).json({
-        error: 'Failed to publish message',
-        code: schemaOutdated ? 'SCHEMA_OUTDATED' : 'DB_INSERT_FAILED'
+    } catch (err) {
+      console.error('[Radiora LiveChat] Unexpected POST error:', err.message);
+      return res.status(500).json({
+        error: 'Unexpected livechat server error',
+        code: 'SERVER_ERROR',
+        detail: sanitizeDbError(err.message)
       });
     }
-
-    // Pure-text Pi In-App Notifications for @mentions AND reply recipient (zero links, subroute "/")
-    const notifyTargets = new Set(extractMentions(cleanText));
-    if (cleanReplyUser) {
-      notifyTargets.add(cleanReplyUser.replace(/^@+/, '').toLowerCase());
-    }
-    notifyTargets.delete(String(session.username || '').toLowerCase());
-
-    for (const targetUsername of Array.from(notifyTargets).slice(0, 3)) {
-      try {
-        const userLookup = await selectRows(
-          'radiora_users',
-          `username=ilike.${encodeURIComponent(targetUsername)}&limit=1`
-        );
-        const recipient = userLookup.ok && Array.isArray(userLookup.data) && userLookup.data[0];
-        if (!recipient || recipient.pioneer_uid === session.uid) continue;
-
-        const isDirectReply = cleanReplyUser && cleanReplyUser.replace(/^@+/, '').toLowerCase() === targetUsername;
-        const notifTitle = isDirectReply ? 'Radiora — New Reply' : 'Radiora — New Mention';
-        const notifBody = isDirectReply
-          ? `@${session.username} replied to your message in On-Air & Debates. Open Radiora in Pi Browser to continue the conversation.`
-          : `@${session.username} mentioned you in On-Air & Debates. Open Radiora in Pi Browser to join the discussion.`;
-
-        const piNotify = await sendPiInAppNotification({
-          userUid: recipient.pioneer_uid,
-          title: notifTitle,
-          body: notifBody,
-          subroute: '/'
-        });
-
-        await insertRow('radiora_notifications', {
-          pioneer_uid: recipient.pioneer_uid,
-          type: isDirectReply ? 'reply' : 'mention',
-          title: notifTitle,
-          body: notifBody,
-          pi_notify_sent: Boolean(piNotify.delivered)
-        });
-      } catch {
-        // Non-blocking best-effort delivery
-      }
-    }
-
-    return res.status(201).json({
-      ok: true,
-      message: {
-        ...inserted.data[0],
-        is_online: true
-      }
-    });
   }
 
   setApiHeaders(res, { cacheControl: 'no-store' });
