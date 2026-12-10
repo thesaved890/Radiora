@@ -7,6 +7,14 @@
     {
       "source": "/validation-key.txt",
       "destination": "/api/validation-key"
+    },
+    {
+      "source": "/api/approve",
+      "destination": "/api/pi/approve"
+    },
+    {
+      "source": "/api/complete",
+      "destination": "/api/pi/complete"
     }
   ],
   "headers": [

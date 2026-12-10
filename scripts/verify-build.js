@@ -26,8 +26,6 @@ const jsFiles = [
   'search-directory.js',
   'sw.js',
   'api/validation-key.js',
-  'api/approve.js',
-  'api/complete.js',
   'api/stations.js',
   'api/stream-access.js',
   'api/profile.js',
@@ -60,6 +58,27 @@ for (const rel of jsFiles) {
 }
 if (failures === 0) {
   pass(`JS syntax verified (${jsFiles.length} files)`);
+}
+
+// 1b. Vercel Hobby Serverless Function Cap Check (<= 12 functions in api/, excluding _* dirs)
+function countServerlessFunctions(dir) {
+  let count = 0;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name.startsWith('_')) continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      count += countServerlessFunctions(full);
+    } else if (entry.name.endsWith('.js')) {
+      count++;
+    }
+  }
+  return count;
+}
+const fnCount = countServerlessFunctions(path.join(root, 'api'));
+if (fnCount > 12) {
+  fail(`Vercel Hobby limit exceeded: ${fnCount} serverless functions in api/ (max 12)`);
+} else {
+  pass(`Vercel serverless function count OK (${fnCount}/12)`);
 }
 
 // 2. JSON Validity Check
