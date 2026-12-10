@@ -2,8 +2,8 @@
 // Uses SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY strictly from server environment.
 
 function getConfig() {
-  const url = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
-  const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  const url = (process.env.SUPABASE_URL || '').trim().replace(/^['"]|['"]$/g, '').replace(/\/+$/, '');
+  const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim().replace(/^['"]|['"]$/g, '');
   return { url, serviceKey, configured: Boolean(url && serviceKey) };
 }
 
@@ -20,9 +20,12 @@ async function supabaseRequest(path, { method = 'GET', query = '', body, prefer 
   const endpoint = `${url}/rest/v1/${path}${query ? `?${query}` : ''}`;
   const headers = {
     apikey: serviceKey,
-    Authorization: `Bearer ${serviceKey}`,
     'Content-Type': 'application/json'
   };
+  // New Supabase Secret keys (sb_secret_...) are NOT JWTs and must only be passed in `apikey`
+  if (!serviceKey.startsWith('sb_secret_')) {
+    headers.Authorization = `Bearer ${serviceKey}`;
+  }
   if (prefer) {
     headers.Prefer = prefer;
   }
