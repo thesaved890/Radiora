@@ -1439,7 +1439,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (searchInput) searchInput.placeholder = t.searchPlaceholder;
     if (clearSearchBtn) clearSearchBtn.title = t.clearSearchTitle;
-    if (livechatInput) livechatInput.placeholder = t.liveChatInputPlaceholder;
+    if (livechatInput) livechatInput.placeholder = "";
     if (prevStationBtn) prevStationBtn.title = t.prevStationTitle;
     if (nextStationBtn) nextStationBtn.title = t.nextStationTitle;
     if (masterPlayBtn) masterPlayBtn.title = t.playPauseTitle;
@@ -1520,6 +1520,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function renderView() {
     if (state.activeTab === "settings") {
+      document.body.classList.remove("chat-mode");
       heroSection.style.display = "none";
       searchSection.style.display = "none";
       mainContentArea.style.display = "none";
@@ -1536,11 +1537,18 @@ document.addEventListener("DOMContentLoaded", () => {
       if (favoritesSection) favoritesSection.style.display = "none";
       settingsPanel.classList.remove("active");
       if (livechatPanel) livechatPanel.classList.add("active");
+      document.body.classList.add("chat-mode");
       updateLiveChatListeningStation();
-      renderLiveChatMessages();
+      renderLiveChatMessages(true);
+      requestAnimationFrame(() => {
+        window.scrollTo(0, 0);
+        fitChatPanelHeight();
+        if (livechatFeed) livechatFeed.scrollTop = livechatFeed.scrollHeight;
+      });
       return;
     }
 
+    document.body.classList.remove("chat-mode");
     if (livechatPanel) livechatPanel.classList.remove("active");
     settingsPanel.classList.remove("active");
     mainContentArea.style.display = "block";
@@ -2394,6 +2402,7 @@ document.addEventListener("DOMContentLoaded", () => {
     state.isPlaying = true;
     state.retryCount = 0;
     if (playerBar) playerBar.classList.remove("hidden");
+    requestAnimationFrame(fitChatPanelHeight);
 
     const streamToLoad = resolvedStreamUrl;
     const fallbackLogo = getRegionalFallbackBadge(station);
@@ -2465,6 +2474,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (playerThumb) playerThumb.src = "icon-192.png";
     if (trialCountdownBadge) trialCountdownBadge.style.display = "none";
     if (playerBar) playerBar.classList.add("hidden");
+    requestAnimationFrame(fitChatPanelHeight);
 
     if ("mediaSession" in navigator) {
       try { navigator.mediaSession.playbackState = "none"; } catch {}
@@ -3551,7 +3561,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const hh = String(dt.getHours()).padStart(2, "0");
     const mm = String(dt.getMinutes()).padStart(2, "0");
     return {
-      id: String(row.id || `msg_${Date.now()}`),
+      id: String(row.id || `local_${Date.now()}`),
       pioneerUid: row.pioneer_uid || row.pioneerUid || null,
       user: row.username || row.user || "@Pioneer",
       flag: row.flag || "🌍",
@@ -3568,14 +3578,35 @@ document.addEventListener("DOMContentLoaded", () => {
     };
   }
 
+  // A message is "unconfirmed" while it only exists on this device (sending or failed)
+  function isUnconfirmed(msg) {
+    return Boolean(msg && (msg.status === "sending" || msg.status === "failed"));
+  }
+
+  function isStickerOnly(text) {
+    const t = String(text || "").trim();
+    if (!t || t.length > 16 || /[0-9#*A-Za-z]/.test(t)) return false;
+    try {
+      return /\p{Extended_Pictographic}/u.test(t) &&
+        /^(?:\p{Extended_Pictographic}|\p{Emoji_Component}|\u200d|\ufe0f|\s)+$/u.test(t);
+    } catch {
+      return false;
+    }
+  }
+
+  function formatMessageText(text) {
+    return escapeHtml(text).replace(
+      /(^|\s)(@[a-zA-Z0-9_.-]{2,32})/g,
+      (_, space, handle) => `${space}<span class="chat-mention">${handle}</span>`
+    );
+  }
+
   async function fetchLiveChatFromServer() {
     try {
       const isStationScope = state.chatScope === "station";
       if (isStationScope && !state.currentStation) {
-        state.livechatMessages = [];
-        if (state.activeTab === "livechat") {
-          renderLiveChatMessages();
-        }
+        state.livechatMessages = (state.livechatMessages || []).filter(isUnconfirmed);
+        if (state.activeTab === "livechat") renderLiveChatMessages();
         return;
       }
 
@@ -3583,7 +3614,7 @@ document.addEventListener("DOMContentLoaded", () => {
         ? `/api/livechat?stationId=${encodeURIComponent(state.currentStation.id)}`
         : "/api/livechat";
 
-      const res = await fetch(url, { method: "GET" });
+      const res = await fetch(url, { method: "GET", cache: "no-store" });
       if (!res.ok) return;
       const data = await res.json();
       if (typeof data.onlineCount === "number") {
@@ -3591,22 +3622,22 @@ document.addEventListener("DOMContentLoaded", () => {
         updateOnlineIndicatorUI();
       }
       if (data && Array.isArray(data.messages)) {
-        state.livechatMessages = data.messages.map(formatLiveChatRow);
-        if (!isStationScope) {
-          saveLiveChatMessages(state.livechatMessages);
-        }
-        if (state.activeTab === "livechat") {
-          renderLiveChatMessages();
-        }
+        const serverMsgs = data.messages.map(formatLiveChatRow);
+        const serverIds = new Set(serverMsgs.map(m => String(m.id)));
+        // Merge (never overwrite): keep this device's pending/failed messages at the end
+        const localPending = (state.livechatMessages || []).filter(m => isUnconfirmed(m) && !serverIds.has(String(m.id)));
+        state.livechatMessages = [...serverMsgs, ...localPending];
+        if (!isStationScope) saveLiveChatMessages(state.livechatMessages);
+        if (state.activeTab === "livechat") renderLiveChatMessages();
       }
     } catch {
-      // Keep local cache silently
+      // Keep current list silently
     }
   }
 
   function getLiveChatMessages() {
     if (state.chatScope === "station") {
-      if (!state.currentStation) return [];
+      if (!state.currentStation) return (state.livechatMessages || []).filter(isUnconfirmed);
       return Array.isArray(state.livechatMessages) ? state.livechatMessages : [];
     }
     if (state.livechatMessages && state.livechatMessages.length > 0) {
@@ -3616,7 +3647,8 @@ document.addEventListener("DOMContentLoaded", () => {
       const stored = localStorage.getItem("radiora_livechat_messages");
       if (stored) {
         const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed)) return parsed;
+        // Only server-confirmed messages are ever cached (no local-only copies)
+        if (Array.isArray(parsed)) return parsed.filter(m => m && m.id && !isUnconfirmed(m) && !/^(msg_|local_)/.test(String(m.id)));
       }
     } catch (e) {
       console.warn("[Radiora] Error reading livechat messages:", e);
@@ -3626,7 +3658,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function saveLiveChatMessages(messages) {
     try {
-      localStorage.setItem("radiora_livechat_messages", JSON.stringify(messages));
+      const confirmed = (messages || []).filter(m => !isUnconfirmed(m) && !/^(msg_|local_)/.test(String(m.id))).slice(-60);
+      localStorage.setItem("radiora_livechat_messages", JSON.stringify(confirmed));
     } catch (e) {
       console.warn("[Radiora] Error saving livechat messages:", e);
     }
@@ -3643,21 +3676,31 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  // Full-height chat: feed fills the screen, composer pinned just above the radio player
+  function fitChatPanelHeight() {
+    if (!livechatPanel || !livechatPanel.classList.contains("active")) return;
+    const playerH = (playerBar && !playerBar.classList.contains("hidden")) ? playerBar.offsetHeight : 0;
+    const viewportH = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+    const top = livechatPanel.getBoundingClientRect().top;
+    const h = Math.max(340, Math.floor(viewportH - Math.max(top, 0) - playerH - 6));
+    livechatPanel.style.height = `${h}px`;
+  }
+  window.addEventListener("resize", fitChatPanelHeight);
+  if (window.visualViewport) window.visualViewport.addEventListener("resize", fitChatPanelHeight);
+
   function setReplyTarget(msg) {
-    if (!msg) return;
+    if (!msg || isUnconfirmed(msg)) return;
     state.replyTarget = {
       id: msg.id,
       user: msg.user || "@Pioneer",
-      excerpt: String(msg.text || "").slice(0, 72)
+      excerpt: isStickerOnly(msg.text) ? msg.text.trim() : String(msg.text || "").slice(0, 72)
     };
     if (replyQuoteUser) replyQuoteUser.textContent = state.replyTarget.user;
     if (replyQuoteExcerpt) replyQuoteExcerpt.textContent = state.replyTarget.excerpt;
     if (replyQuoteBar) replyQuoteBar.style.display = "flex";
-    if (livechatInput) {
-      livechatInput.focus();
-      try {
-        livechatInput.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      } catch {}
+    if (livechatInput) livechatInput.focus();
+    if (navigator.vibrate) {
+      try { navigator.vibrate(12); } catch {}
     }
   }
 
@@ -3673,6 +3716,17 @@ document.addEventListener("DOMContentLoaded", () => {
     livechatFeed.querySelectorAll(".chat-msg-popover.open").forEach(p => p.classList.remove("open"));
   }
 
+  function jumpToMessage(msgId) {
+    if (!livechatFeed || !msgId) return;
+    const target = livechatFeed.querySelector(`.chat-msg-row[data-msg-id="${CSS.escape(String(msgId))}"]`);
+    if (!target) return;
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+    target.classList.remove("chat-msg-highlight");
+    void target.offsetWidth;
+    target.classList.add("chat-msg-highlight");
+    setTimeout(() => target.classList.remove("chat-msg-highlight"), 1600);
+  }
+
   function hideMessageLocally(msgId) {
     const cleanId = String(msgId || "");
     if (!cleanId) return;
@@ -3682,9 +3736,7 @@ document.addEventListener("DOMContentLoaded", () => {
         localStorage.setItem("radiora_hidden_msgs", JSON.stringify(state.hiddenMsgIds.slice(-300)));
       } catch {}
     }
-    if (state.replyTarget && String(state.replyTarget.id) === cleanId) {
-      clearReplyTarget();
-    }
+    if (state.replyTarget && String(state.replyTarget.id) === cleanId) clearReplyTarget();
     renderLiveChatMessages();
     showToast(tStr("liveChatHiddenToast"));
   }
@@ -3692,8 +3744,13 @@ document.addEventListener("DOMContentLoaded", () => {
   async function deleteMessagePermanently(msgId) {
     const cleanId = String(msgId || "");
     if (!cleanId) return;
+    const msg = (state.livechatMessages || []).find(m => String(m.id) === cleanId);
     try {
-      if (state.sessionToken && !cleanId.startsWith("msg_")) {
+      if (!(msg && isUnconfirmed(msg))) {
+        if (!state.sessionToken) {
+          showToast(tStr("liveChatDeleteError"), "error");
+          return;
+        }
         const res = await fetch("/api/livechat", {
           method: "POST",
           headers: getAuthHeaders(),
@@ -3705,12 +3762,8 @@ document.addEventListener("DOMContentLoaded", () => {
         }
       }
       state.livechatMessages = (state.livechatMessages || []).filter(m => String(m.id) !== cleanId);
-      if (state.chatScope === "global") {
-        saveLiveChatMessages(state.livechatMessages);
-      }
-      if (state.replyTarget && String(state.replyTarget.id) === cleanId) {
-        clearReplyTarget();
-      }
+      if (state.chatScope === "global") saveLiveChatMessages(state.livechatMessages);
+      if (state.replyTarget && String(state.replyTarget.id) === cleanId) clearReplyTarget();
       renderLiveChatMessages();
       showToast(tStr("liveChatDeletedToast"));
     } catch {
@@ -3718,10 +3771,18 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  function renderLiveChatMessages() {
+  function maybeShowSwipeHint(hasMessages) {
+    if (!hasMessages || state.activeTab !== "livechat") return;
+    if (localStorage.getItem("radiora_swipe_hint_seen") === "1") return;
+    localStorage.setItem("radiora_swipe_hint_seen", "1");
+    setTimeout(() => showToast(`↩ ${tStr("liveChatSwipeHint")}`), 600);
+  }
+
+  function renderLiveChatMessages(forceScroll = false) {
     if (!livechatFeed) return;
     const hiddenSet = new Set((state.hiddenMsgIds || []).map(String));
     const messages = getLiveChatMessages().filter(m => !hiddenSet.has(String(m.id)));
+    const nearBottom = (livechatFeed.scrollHeight - livechatFeed.scrollTop - livechatFeed.clientHeight) < 140;
 
     if (messages.length === 0) {
       livechatFeed.innerHTML = `
@@ -3738,6 +3799,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const myUsername = state.pioneerUser && state.pioneerUser.username
       ? `@${state.pioneerUser.username.toLowerCase()}`
       : null;
+    const replyLabel = tStr("liveChatReply");
     const hideLabel = tStr("liveChatHideForMe");
     const deleteLabel = tStr("liveChatDeleteForever");
 
@@ -3746,6 +3808,9 @@ document.addEventListener("DOMContentLoaded", () => {
         (myUid && msg.pioneerUid && msg.pioneerUid === myUid) ||
         (myUsername && String(msg.user || "").toLowerCase() === myUsername)
       );
+      const sticker = isStickerOnly(msg.text);
+      const unconfirmed = isUnconfirmed(msg);
+      const safeId = escapeHtml(msg.id);
       const avatarHtml = (msg.avatarDataUrl && typeof msg.avatarDataUrl === "string" && msg.avatarDataUrl.startsWith("data:image/"))
         ? `<img src="${msg.avatarDataUrl}" alt="${escapeHtml(msg.user)}" />`
         : escapeHtml(getUserInitials(msg.user));
@@ -3754,45 +3819,59 @@ document.addEventListener("DOMContentLoaded", () => {
         ? `<span class="chat-msg-station-badge">📻 ${escapeHtml(msg.station)}</span>`
         : "";
       const replySnippetHtml = msg.replyToUser
-        ? `<div class="chat-reply-snippet"><strong>${escapeHtml(msg.replyToUser)}</strong><span>${escapeHtml(msg.replyToExcerpt || "")}</span></div>`
+        ? `<div class="chat-reply-snippet" data-reply-id="${escapeHtml(msg.replyToId || "")}"><strong>${escapeHtml(msg.replyToUser)}</strong><span>${escapeHtml(msg.replyToExcerpt || "")}</span></div>`
         : "";
+      let statusHtml = "";
+      if (msg.status === "sending") {
+        statusHtml = `<div class="chat-msg-status sending">${escapeHtml(tStr("liveChatSending"))}</div>`;
+      } else if (msg.status === "failed") {
+        statusHtml = `<button type="button" class="chat-msg-status failed" data-retry-id="${safeId}">⚠ ${escapeHtml(tStr("liveChatNotSent"))}</button>`;
+      }
+
+      const menuHtml = unconfirmed
+        ? (msg.status === "failed" ? `
+          <div class="chat-msg-menu-wrap">
+            <button type="button" class="chat-msg-menu-btn" aria-label="Options">⋮</button>
+            <div class="chat-msg-popover">
+              <button type="button" class="chat-popover-item danger" data-action="delete" data-msg-id="${safeId}"><span>🗑️</span><span>${escapeHtml(deleteLabel)}</span></button>
+            </div>
+          </div>` : "")
+        : `
+          <div class="chat-msg-menu-wrap">
+            <button type="button" class="chat-msg-menu-btn" aria-label="Options">⋮</button>
+            <div class="chat-msg-popover">
+              <button type="button" class="chat-popover-item" data-action="reply" data-msg-id="${safeId}"><span>↩</span><span>${escapeHtml(replyLabel)}</span></button>
+              <button type="button" class="chat-popover-item" data-action="hide" data-msg-id="${safeId}"><span>🙈</span><span>${escapeHtml(hideLabel)}</span></button>
+              ${isOwn ? `<button type="button" class="chat-popover-item danger" data-action="delete" data-msg-id="${safeId}"><span>🗑️</span><span>${escapeHtml(deleteLabel)}</span></button>` : ""}
+            </div>
+          </div>`;
 
       return `
-        <div class="chat-msg-row ${isOwn ? "own-msg" : ""}" data-msg-id="${escapeHtml(msg.id)}">
-          <div class="chat-avatar-wrap">
-            <div class="chat-avatar">${avatarHtml}</div>
-            ${onlineDotHtml}
-          </div>
+        <div class="chat-msg-row ${isOwn ? "own-msg" : ""} ${sticker ? "is-sticker" : ""} ${unconfirmed ? "is-pending" : ""}" data-msg-id="${safeId}">
+          <span class="chat-swipe-reply" aria-hidden="true">↩</span>
+          ${isOwn ? "" : `<div class="chat-avatar-wrap"><div class="chat-avatar">${avatarHtml}</div>${onlineDotHtml}</div>`}
           <div class="chat-msg-body-col">
             <div class="chat-msg-header">
-              <span class="chat-msg-user">${escapeHtml(msg.user)}</span>
+              ${isOwn ? "" : `<span class="chat-msg-user">${escapeHtml(msg.user)}</span>`}
               ${stationBadgeHtml}
               <span class="chat-msg-time">${escapeHtml(msg.time)}</span>
             </div>
             ${replySnippetHtml}
-            <div class="chat-msg-text">${escapeHtml(msg.text)}</div>
+            <div class="chat-msg-text ${sticker ? "sticker" : ""}">${sticker ? escapeHtml(msg.text.trim()) : formatMessageText(msg.text)}</div>
+            ${statusHtml}
           </div>
-          <div class="chat-msg-menu-wrap">
-            <button type="button" class="chat-msg-menu-btn" aria-label="Options">⋮</button>
-            <div class="chat-msg-popover">
-              <button type="button" class="chat-popover-item" data-action="hide" data-msg-id="${escapeHtml(msg.id)}">
-                <span>🙈</span><span>${escapeHtml(hideLabel)}</span>
-              </button>
-              ${isOwn ? `
-                <button type="button" class="chat-popover-item danger" data-action="delete" data-msg-id="${escapeHtml(msg.id)}">
-                  <span>🗑️</span><span>${escapeHtml(deleteLabel)}</span>
-                </button>
-              ` : ""}
-            </div>
-          </div>
+          ${menuHtml}
         </div>
       `;
     }).join("");
 
-    livechatFeed.scrollTop = livechatFeed.scrollHeight;
+    if (forceScroll || nearBottom) {
+      livechatFeed.scrollTop = livechatFeed.scrollHeight;
+    }
+    maybeShowSwipeHint(messages.some(m => !isUnconfirmed(m)));
   }
 
-  // WhatsApp-style click & swipe (left or right) to reply + ⋮ Hide/Delete menu
+  // Feed interactions: ⋮ menu (Reply / Hide / Delete), retry failed sends, tap a quote to jump to original
   if (livechatFeed) {
     livechatFeed.addEventListener("click", (e) => {
       const menuBtn = e.target.closest(".chat-msg-menu-btn");
@@ -3811,31 +3890,41 @@ document.addEventListener("DOMContentLoaded", () => {
         const action = actionBtn.getAttribute("data-action");
         const msgId = actionBtn.getAttribute("data-msg-id");
         closeAllChatPopovers();
+        if (action === "reply") {
+          const msg = getLiveChatMessages().find(m => String(m.id) === String(msgId));
+          if (msg) setReplyTarget(msg);
+        }
         if (action === "hide") hideMessageLocally(msgId);
         if (action === "delete") deleteMessagePermanently(msgId);
         return;
       }
 
-      if (e.target.closest(".chat-msg-menu-wrap")) return;
+      const retryBtn = e.target.closest("[data-retry-id]");
+      if (retryBtn) {
+        e.stopPropagation();
+        retryFailedMessage(retryBtn.getAttribute("data-retry-id"));
+        return;
+      }
+
+      const quote = e.target.closest(".chat-reply-snippet");
+      if (quote) {
+        jumpToMessage(quote.getAttribute("data-reply-id"));
+        return;
+      }
 
       closeAllChatPopovers();
-      const row = e.target.closest(".chat-msg-row");
-      if (!row) return;
-      const msgId = row.getAttribute("data-msg-id");
-      const msg = getLiveChatMessages().find(m => String(m.id) === String(msgId));
-      if (msg) setReplyTarget(msg);
     });
 
-    // Touch swipe left or right to reply directly (WhatsApp feel)
+    // WhatsApp-style swipe (left or right) with a visible gold ↩ indicator
     let swipeStartX = 0;
     let swipeStartY = 0;
     let swipeRow = null;
     let swipeDx = 0;
 
     livechatFeed.addEventListener("touchstart", (e) => {
-      if (e.target.closest(".chat-msg-menu-wrap")) return;
+      if (e.target.closest(".chat-msg-menu-wrap") || e.target.closest("[data-retry-id]")) return;
       const row = e.target.closest(".chat-msg-row");
-      if (!row || !e.touches || !e.touches[0]) return;
+      if (!row || row.classList.contains("is-pending") || !e.touches || !e.touches[0]) return;
       swipeStartX = e.touches[0].clientX;
       swipeStartY = e.touches[0].clientY;
       swipeRow = row;
@@ -3847,8 +3936,14 @@ document.addEventListener("DOMContentLoaded", () => {
       const dx = e.touches[0].clientX - swipeStartX;
       const dy = e.touches[0].clientY - swipeStartY;
       if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.35) {
-        swipeDx = Math.max(-56, Math.min(56, dx));
+        swipeDx = Math.max(-64, Math.min(64, dx));
         swipeRow.style.transform = `translateX(${swipeDx}px)`;
+        const indicator = swipeRow.querySelector(".chat-swipe-reply");
+        if (indicator) {
+          indicator.style.opacity = String(Math.min(1, Math.abs(swipeDx) / 42));
+          indicator.classList.toggle("from-right", swipeDx < 0);
+          indicator.classList.toggle("ready", Math.abs(swipeDx) >= 42);
+        }
       }
     }, { passive: true });
 
@@ -3857,6 +3952,11 @@ document.addEventListener("DOMContentLoaded", () => {
       const triggered = Math.abs(swipeDx) >= 42;
       const targetRow = swipeRow;
       targetRow.style.transform = "";
+      const indicator = targetRow.querySelector(".chat-swipe-reply");
+      if (indicator) {
+        indicator.style.opacity = "0";
+        indicator.classList.remove("ready");
+      }
       swipeRow = null;
       swipeDx = 0;
       if (triggered) {
@@ -3868,8 +3968,9 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   document.addEventListener("click", (e) => {
-    if (!e.target.closest(".chat-msg-menu-wrap")) {
-      closeAllChatPopovers();
+    if (!e.target.closest(".chat-msg-menu-wrap")) closeAllChatPopovers();
+    if (stickerTray && stickerToggleBtn && !e.target.closest("#stickerTray") && !e.target.closest("#stickerToggleBtn")) {
+      stickerTray.style.display = "none";
     }
   });
 
@@ -3885,31 +3986,11 @@ document.addEventListener("DOMContentLoaded", () => {
       state.chatScope = nextScope;
       scopeButtons.forEach(b => b.classList.toggle("active", b.getAttribute("data-chat-scope") === nextScope));
       clearReplyTarget();
+      state.livechatMessages = [];
+      renderLiveChatMessages(true);
       fetchLiveChatFromServer();
     });
   });
-
-  // Zero-KB Sticker Tray
-  if (stickerToggleBtn && stickerTray) {
-    stickerToggleBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const isOpen = stickerTray.style.display === "grid";
-      stickerTray.style.display = isOpen ? "none" : "grid";
-    });
-    stickerTray.addEventListener("click", (e) => {
-      const btn = e.target.closest(".sticker-btn");
-      if (!btn || !livechatInput) return;
-      const sticker = btn.getAttribute("data-sticker") || "";
-      if (!sticker) return;
-      const start = livechatInput.selectionStart || livechatInput.value.length;
-      const end = livechatInput.selectionEnd || livechatInput.value.length;
-      const nextVal = (livechatInput.value.slice(0, start) + sticker + " " + livechatInput.value.slice(end)).slice(0, 280);
-      livechatInput.value = nextVal;
-      if (livechatCharCounter) livechatCharCounter.textContent = String(nextVal.length);
-      stickerTray.style.display = "none";
-      livechatInput.focus();
-    });
-  }
 
   if (backFromLivechatBtn) {
     backFromLivechatBtn.addEventListener("click", () => {
@@ -3922,9 +4003,16 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  if (livechatInput && livechatCharCounter) {
+  function autoGrowChatInput() {
+    if (!livechatInput) return;
+    livechatInput.style.height = "auto";
+    livechatInput.style.height = `${Math.min(livechatInput.scrollHeight, 110)}px`;
+  }
+
+  if (livechatInput) {
     livechatInput.addEventListener("input", () => {
-      livechatCharCounter.textContent = String(livechatInput.value.length);
+      if (livechatCharCounter) livechatCharCounter.textContent = String(livechatInput.value.length);
+      autoGrowChatInput();
     });
   }
 
@@ -3932,121 +4020,174 @@ document.addEventListener("DOMContentLoaded", () => {
     return /(https?:\/\/|www\.|\bt\.me\/|\bwa\.me\/|\bbit\.ly\/|\btinyurl\.com\/|\bdiscord\.gg\/|\b[a-z0-9-]+\.(?:com|net|org|io|xyz|app|site|online|click|link|vip|top|cc|co|ru|cn|tk|ml|ga|cf)\b)/i.test(text || "");
   }
 
+  function forceReSignIn() {
+    state.pioneerUser = null;
+    state.sessionToken = null;
+    localStorage.removeItem("radiora_user");
+    localStorage.removeItem("radiora_session_token");
+    clearInterval(state.presenceInterval);
+    updateAuthUI();
+    showToast(tStr("liveChatSessionExpired"), "error");
+    openAuthGateModal();
+  }
+
+  // Real send: message shows "Sending…" and is only confirmed once Supabase stores it (zero fake local copies)
+  async function postChatMessage(localMsg) {
+    try {
+      const res = await fetch("/api/livechat", {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          text: localMsg.text,
+          stationId: localMsg.stationId,
+          stationName: localMsg.station,
+          flag: localMsg.flag,
+          country: localMsg.country,
+          replyToId: localMsg.replyToId,
+          replyToUser: localMsg.replyToUser,
+          replyToExcerpt: localMsg.replyToExcerpt
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+
+      if (res.ok && data && data.message) {
+        const confirmed = formatLiveChatRow({
+          ...data.message,
+          avatar_data_url: state.pioneerUser ? (state.pioneerUser.avatarDataUrl || null) : null
+        });
+        state.livechatMessages = (state.livechatMessages || []).map(m => String(m.id) === String(localMsg.id) ? confirmed : m);
+        if (state.chatScope === "global") saveLiveChatMessages(state.livechatMessages);
+        renderLiveChatMessages(true);
+        return;
+      }
+
+      let reason = tStr("liveChatSendError");
+      if (res.status === 401) {
+        markMessageFailed(localMsg.id);
+        forceReSignIn();
+        return;
+      }
+      if (res.status === 400 && data.code === "LINK_BLOCKED") reason = `🛡️ ${tStr("linkBlockedToast")}`;
+      if (res.status === 429) reason = tStr("liveChatRateLimit", { sec: data.retryAfterSeconds || 10 });
+      if (data.code === "SCHEMA_OUTDATED") reason = tStr("liveChatSchemaError");
+      markMessageFailed(localMsg.id);
+      showToast(reason, "error");
+    } catch {
+      markMessageFailed(localMsg.id);
+      showToast(tStr("liveChatSendError"), "error");
+    }
+  }
+
+  function markMessageFailed(msgId) {
+    state.livechatMessages = (state.livechatMessages || []).map(m => String(m.id) === String(msgId) ? { ...m, status: "failed" } : m);
+    renderLiveChatMessages();
+  }
+
+  function retryFailedMessage(msgId) {
+    const msg = (state.livechatMessages || []).find(m => String(m.id) === String(msgId));
+    if (!msg || msg.status !== "failed") return;
+    if (!state.pioneerUser || !state.sessionToken) {
+      forceReSignIn();
+      return;
+    }
+    const elapsed = Math.floor((Date.now() - lastLiveChatPostTime) / 1000);
+    if (lastLiveChatPostTime > 0 && elapsed < 10) {
+      showToast(tStr("liveChatRateLimit", { sec: 10 - elapsed }));
+      return;
+    }
+    lastLiveChatPostTime = Date.now();
+    state.livechatMessages = state.livechatMessages.map(m => String(m.id) === String(msgId) ? { ...m, status: "sending" } : m);
+    renderLiveChatMessages(true);
+    postChatMessage({ ...msg, status: "sending" });
+  }
+
+  function sendChatMessage(rawText) {
+    if (!state.pioneerUser) {
+      openAuthGateModal();
+      return false;
+    }
+    if (!state.sessionToken) {
+      forceReSignIn();
+      return false;
+    }
+
+    const text = String(rawText || "").trim().slice(0, 280);
+    if (!text) {
+      showToast(tStr("liveChatEnterMessage"));
+      return false;
+    }
+    if (hasExternalLink(text)) {
+      showToast(`🛡️ ${tStr("linkBlockedToast")}`, "error");
+      return false;
+    }
+
+    const now = Date.now();
+    const elapsed = Math.floor((now - lastLiveChatPostTime) / 1000);
+    if (lastLiveChatPostTime > 0 && elapsed < 10) {
+      showToast(tStr("liveChatRateLimit", { sec: 10 - elapsed }));
+      return false;
+    }
+    lastLiveChatPostTime = now;
+
+    const nowTime = new Date();
+    const replyRef = state.replyTarget ? { ...state.replyTarget } : null;
+    const localMsg = {
+      id: `local_${now}`,
+      status: "sending",
+      pioneerUid: state.pioneerUser.uid,
+      user: state.pioneerUser.username ? `@${state.pioneerUser.username}` : "@Pioneer",
+      flag: state.currentStation ? (state.currentStation.code || "🌍") : "🌍",
+      country: state.currentStation ? state.currentStation.country : "Global",
+      stationId: state.currentStation ? String(state.currentStation.id || "") : "",
+      station: state.currentStation ? `${state.currentStation.name} (${state.currentStation.frequency || "LIVE"})` : "",
+      time: `${String(nowTime.getHours()).padStart(2, "0")}:${String(nowTime.getMinutes()).padStart(2, "0")}`,
+      text,
+      replyToId: replyRef ? replyRef.id : null,
+      replyToUser: replyRef ? replyRef.user : null,
+      replyToExcerpt: replyRef ? replyRef.excerpt : null,
+      isOnline: true,
+      avatarDataUrl: state.pioneerUser.avatarDataUrl || null
+    };
+
+    state.livechatMessages = [...getLiveChatMessages(), localMsg];
+    clearReplyTarget();
+    renderLiveChatMessages(true);
+    postChatMessage(localMsg);
+    return true;
+  }
+
   if (sendFreeMessageBtn) {
-    sendFreeMessageBtn.addEventListener("click", async () => {
-      if (!state.pioneerUser) {
-        openAuthGateModal();
-        return;
-      }
-
+    sendFreeMessageBtn.addEventListener("click", () => {
       if (!livechatInput) return;
-      const text = livechatInput.value.trim();
-      if (!text) {
-        showToast(tStr("liveChatEnterMessage"));
-        return;
+      const ok = sendChatMessage(livechatInput.value);
+      if (ok) {
+        livechatInput.value = "";
+        if (livechatCharCounter) livechatCharCounter.textContent = "0";
+        autoGrowChatInput();
+        livechatInput.focus();
       }
-
-      if (hasExternalLink(text)) {
-        showToast(`🛡️ ${tStr("linkBlockedToast")}`, "error");
-        return;
-      }
-
-      const now = Date.now();
-      const elapsed = Math.floor((now - lastLiveChatPostTime) / 1000);
-      if (lastLiveChatPostTime > 0 && elapsed < 10) {
-        showToast(tStr("liveChatRateLimit", { sec: 10 - elapsed }));
-        return;
-      }
-
-      const currentStationId = state.currentStation ? String(state.currentStation.id || "") : "";
-      const currentStationName = state.currentStation ? `${state.currentStation.name} (${state.currentStation.frequency || "LIVE"})` : "";
-      const currentFlag = state.currentStation ? (state.currentStation.code || "🌍") : "🌍";
-      const currentCountry = state.currentStation ? state.currentStation.country : "Global";
-      const username = state.pioneerUser && state.pioneerUser.username ? `@${state.pioneerUser.username}` : "@Pioneer";
-      const replyRef = state.replyTarget ? { ...state.replyTarget } : null;
-
-      let newMsg = null;
-      if (state.sessionToken) {
-        try {
-          const res = await fetch("/api/livechat", {
-            method: "POST",
-            headers: getAuthHeaders(),
-            body: JSON.stringify({
-              text,
-              stationId: currentStationId,
-              stationName: currentStationName,
-              flag: currentFlag,
-              country: currentCountry,
-              replyToId: replyRef ? replyRef.id : null,
-              replyToUser: replyRef ? replyRef.user : null,
-              replyToExcerpt: replyRef ? replyRef.excerpt : null
-            })
-          });
-          if (res.status === 400) {
-            const errData = await res.json().catch(() => ({}));
-            if (errData.code === "LINK_BLOCKED") {
-              showToast(`🛡️ ${tStr("linkBlockedToast")}`, "error");
-              return;
-            }
-          }
-          if (res.status === 429) {
-            const errData = await res.json().catch(() => ({}));
-            showToast(tStr("liveChatRateLimit", { sec: errData.retryAfterSeconds || 10 }));
-            return;
-          }
-          if (res.ok) {
-            const data = await res.json();
-            if (data && data.message) {
-              newMsg = formatLiveChatRow({
-                ...data.message,
-                avatar_data_url: state.pioneerUser.avatarDataUrl || null
-              });
-            }
-          }
-        } catch {
-          // Local fallback only if offline
-        }
-      }
-
-      if (!newMsg) {
-        const nowTime = new Date();
-        newMsg = {
-          id: `msg_${Date.now()}`,
-          pioneerUid: state.pioneerUser ? state.pioneerUser.uid : null,
-          user: username,
-          flag: currentFlag,
-          country: currentCountry,
-          stationId: currentStationId,
-          station: currentStationName,
-          time: `${String(nowTime.getHours()).padStart(2, "0")}:${String(nowTime.getMinutes()).padStart(2, "0")}`,
-          text: text,
-          replyToId: replyRef ? replyRef.id : null,
-          replyToUser: replyRef ? replyRef.user : null,
-          replyToExcerpt: replyRef ? replyRef.excerpt : null,
-          isOnline: true,
-          avatarDataUrl: state.pioneerUser ? (state.pioneerUser.avatarDataUrl || null) : null
-        };
-      }
-
-      const messages = getLiveChatMessages();
-      messages.push(newMsg);
-      state.livechatMessages = messages;
-      if (state.chatScope === "global") {
-        saveLiveChatMessages(messages);
-      }
-
-      lastLiveChatPostTime = now;
-      livechatInput.value = "";
-      if (livechatCharCounter) livechatCharCounter.textContent = "0";
-      if (stickerTray) stickerTray.style.display = "none";
-      clearReplyTarget();
-
-      renderLiveChatMessages();
-      showToast(`💬 ${tStr("liveChatMessageSent")}`);
     });
   }
 
-  // Enter / Ctrl+Enter shortcut to send quickly
+  // Isolated stickers: tapping one sends it immediately as its own large message (never inserted in the text field)
+  if (stickerToggleBtn && stickerTray) {
+    stickerToggleBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const isOpen = stickerTray.style.display === "grid";
+      stickerTray.style.display = isOpen ? "none" : "grid";
+    });
+    stickerTray.addEventListener("click", (e) => {
+      const btn = e.target.closest(".sticker-btn");
+      if (!btn) return;
+      const sticker = btn.getAttribute("data-sticker") || "";
+      if (!sticker) return;
+      if (sendChatMessage(sticker)) {
+        stickerTray.style.display = "none";
+      }
+    });
+  }
+
+  // Enter sends (Shift+Enter = new line)
   if (livechatInput) {
     livechatInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey) {
@@ -4056,12 +4197,12 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  // Live refresh every 15s while On-Air & Debates tab is visible
+  // Live refresh every 10s while On-Air & Debates tab is visible (merged, never overwrites pending messages)
   state.chatPollInterval = setInterval(() => {
     if (state.activeTab === "livechat" && document.visibilityState === "visible") {
       fetchLiveChatFromServer();
     }
-  }, 15000);
+  }, 10000);
 
   // Flèche de retour depuis une recherche, un filtre ou une sous-section vers l'accueil
   if (sectionBackBtn) {

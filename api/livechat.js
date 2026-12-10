@@ -26,7 +26,8 @@ module.exports = async function handler(req, res) {
   }
 
   if (req.method === 'GET') {
-    setApiHeaders(res, { cacheControl: 'public, s-maxage=4, stale-while-revalidate=15' });
+    // Real-time debates: never serve a stale cached list (it would wipe freshly sent messages)
+    setApiHeaders(res, { cacheControl: 'no-store' });
     if (!isSupabaseConfigured()) {
       return res.status(200).json({ ok: true, messages: [], onlineCount: 0 });
     }
@@ -189,7 +190,13 @@ module.exports = async function handler(req, res) {
     });
 
     if (!inserted.ok || !Array.isArray(inserted.data) || !inserted.data[0]) {
-      return res.status(502).json({ error: 'Failed to publish message' });
+      const errText = String(inserted.error || '');
+      const schemaOutdated = /column|schema cache|does not exist/i.test(errText);
+      console.error('[Radiora LiveChat] Insert failed:', inserted.status, schemaOutdated ? 'SCHEMA_OUTDATED' : 'DB_INSERT_FAILED');
+      return res.status(502).json({
+        error: 'Failed to publish message',
+        code: schemaOutdated ? 'SCHEMA_OUTDATED' : 'DB_INSERT_FAILED'
+      });
     }
 
     // Pure-text Pi In-App Notifications for @mentions AND reply recipient (zero links, subroute "/")

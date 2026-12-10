@@ -1030,6 +1030,13 @@ body {
 .livechat-panel.active {
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+  margin-bottom: 0;
+}
+
+/* Full-height chat mode: hide footer so the debate fills the screen */
+body.chat-mode .site-footer {
+  display: none;
 }
 
 .livechat-top-bar {
@@ -1127,16 +1134,22 @@ body {
 .livechat-feed-container {
   background: transparent;
   overflow: hidden;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .livechat-feed {
-  max-height: 54vh;
-  min-height: 240px;
+  flex: 1;
+  max-height: none;
+  min-height: 0;
   overflow-y: auto;
-  padding: 6px 2px;
+  overflow-x: hidden;
+  padding: 10px 4px;
   display: flex;
   flex-direction: column;
-  gap: 0;
+  gap: 4px;
   scrollbar-width: thin;
   scrollbar-color: rgba(230, 184, 76, 0.28) transparent;
 }
@@ -1152,22 +1165,130 @@ body {
 .chat-msg-row {
   position: relative;
   display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  padding: 8px 6px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.045);
-  transition: transform 0.15s ease, background 0.15s ease;
-  cursor: pointer;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 3px 6px;
+  transition: transform 0.15s ease, background 0.3s ease;
   touch-action: pan-y;
   user-select: none;
-}
-
-.chat-msg-row:hover {
-  background: rgba(255, 255, 255, 0.025);
+  -webkit-user-select: none;
 }
 
 .chat-msg-row.own-msg {
-  background: rgba(230, 184, 76, 0.03);
+  flex-direction: row-reverse;
+}
+
+.chat-msg-row .chat-msg-body-col {
+  flex: 0 1 auto;
+  max-width: 80%;
+  min-width: 0;
+  padding: 6px 10px 7px;
+  border-radius: 14px 14px 14px 4px;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.chat-msg-row.own-msg .chat-msg-body-col {
+  background: rgba(230, 184, 76, 0.10);
+  border-radius: 14px 14px 4px 14px;
+}
+
+.chat-msg-row.own-msg .chat-msg-header {
+  justify-content: flex-end;
+}
+
+.chat-msg-row.own-msg .chat-msg-time {
+  margin-left: 0;
+}
+
+.chat-msg-row.own-msg .chat-msg-popover {
+  right: auto;
+  left: 0;
+}
+
+.chat-msg-row.is-sticker .chat-msg-body-col {
+  background: transparent;
+  padding: 0 2px;
+}
+
+.chat-msg-text.sticker {
+  font-size: 2.6rem;
+  line-height: 1.15;
+  letter-spacing: 2px;
+}
+
+.chat-msg-row.is-pending .chat-msg-body-col {
+  opacity: 0.7;
+}
+
+.chat-mention {
+  color: var(--pi-gold);
+  font-weight: 700;
+}
+
+.chat-msg-status {
+  margin-top: 3px;
+  font-size: 0.66rem;
+  color: var(--text-muted);
+  text-align: right;
+}
+
+button.chat-msg-status.failed {
+  display: block;
+  width: 100%;
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: #ff6b6b;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* Gold reply arrow revealed while swiping (WhatsApp feel) */
+.chat-swipe-reply {
+  position: absolute;
+  top: 50%;
+  left: -30px;
+  transform: translateY(-50%) scale(0.85);
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(230, 184, 76, 0.16);
+  color: var(--pi-gold);
+  font-size: 0.85rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+
+.chat-swipe-reply.from-right {
+  left: auto;
+  right: -30px;
+}
+
+.chat-swipe-reply.ready {
+  background: var(--pi-gold);
+  color: #0e1116;
+  transform: translateY(-50%) scale(1);
+}
+
+.chat-reply-snippet {
+  cursor: pointer;
+}
+
+.chat-msg-highlight {
+  animation: chatHighlight 1.6s ease;
+}
+
+@keyframes chatHighlight {
+  0%, 40% { background: rgba(230, 184, 76, 0.18); }
+  100% { background: transparent; }
+}
+
+.chat-msg-row:hover .chat-msg-menu-btn {
+  opacity: 1;
 }
 
 .chat-avatar-wrap {
@@ -1209,7 +1330,6 @@ body {
 }
 
 .chat-msg-body-col {
-  flex: 1;
   min-width: 0;
 }
 
@@ -1415,22 +1535,21 @@ body {
 /* Single-Row Compact Composer (No Nested Boxes, Single Clean Gold Send) */
 .livechat-composer {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 6px;
-  padding: 6px 8px;
-  background: #151a22;
-  border: 1px solid var(--border-subtle);
-  border-radius: 12px;
+  align-items: flex-end;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 10px 4px 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  flex-shrink: 0;
 }
 
 .composer-icon-btn {
-  width: 34px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
-  background: transparent;
-  border: none;
-  font-size: 1.15rem;
+  background: #151a22;
+  border: 1px solid var(--border-subtle);
+  font-size: 1.2rem;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -1439,32 +1558,39 @@ body {
 }
 
 .composer-icon-btn:hover {
-  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(230, 184, 76, 0.5);
 }
 
 .livechat-textarea {
   flex: 1;
   min-width: 0;
   box-sizing: border-box;
-  background: transparent;
-  border: none;
-  padding: 6px 4px;
+  background: #151a22;
+  border: 1px solid var(--border-subtle);
+  border-radius: 22px;
+  padding: 11px 16px;
   color: #ffffff;
-  font-size: 0.84rem;
+  font-size: 0.9rem;
   font-family: inherit;
   resize: none;
-  min-height: 32px;
-  max-height: 84px;
+  min-height: 44px;
+  max-height: 110px;
   outline: none;
   line-height: 1.35;
+  transition: border-color 0.15s ease;
+}
+
+.livechat-textarea:focus {
+  border-color: rgba(230, 184, 76, 0.65);
 }
 
 .livechat-btn-send {
+  height: 44px;
   background: linear-gradient(135deg, #e6b84c 0%, #c89426 100%);
   border: none;
   color: #0e1116;
-  padding: 8px 16px;
-  font-size: 0.8rem;
+  padding: 0 18px;
+  font-size: 0.84rem;
   font-weight: 800;
   border-radius: 999px;
   cursor: pointer;
@@ -1540,14 +1666,14 @@ body {
   }
 
   .livechat-panel {
-    padding: 16px 12px;
+    padding: 10px 12px 0;
     width: 100%;
     max-width: 100%;
     box-sizing: border-box;
   }
   .livechat-feed {
-    max-height: 380px;
-    padding: 8px 10px;
+    max-height: none;
+    padding: 8px 2px;
     width: 100%;
     box-sizing: border-box;
   }
