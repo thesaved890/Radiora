@@ -27,7 +27,7 @@
   <script src="https://sdk.minepi.com/pi-sdk.js"></script>
 
   <!-- Stylesheet -->
-  <link rel="stylesheet" href="style.css?v=6.2">
+  <link rel="stylesheet" href="style.css?v=6.3">
 </head>
 <body>
 
@@ -244,7 +244,7 @@
         </button>
         <span id="sectionTitleText" data-i18n="featuredNews">Global Live Radio Stations</span>
       </div>
-      <span id="totalCount" style="font-size: 0.85rem; color: var(--live-green); font-weight: 600;"></span>
+      <span id="totalCount" style="font-size: 0.85rem; color: var(--pi-gold); font-weight: 600;"></span>
     </div>
 
     <div class="stations-grid" id="stationsGrid"></div>
@@ -287,7 +287,7 @@
       <div class="setting-group">
         <div class="setting-label">
           <span>⏱️</span> <span data-i18n="sleepTimerTitle">Sleep Timer</span>
-          <span id="timerCountdownBadge" style="margin-left: 10px; color: var(--live-green); font-weight: 800;"></span>
+          <span id="timerCountdownBadge" style="margin-left: 10px; color: var(--pi-gold); font-weight: 800;"></span>
         </div>
         <div class="setting-desc" data-i18n="sleepTimerDesc">Automatically stop playback after the selected duration:</div>
         <div class="timer-chips">
@@ -306,7 +306,7 @@
         </div>
         <div class="setting-desc" data-i18n="dataSaverDesc">Reduces mobile data bandwidth usage:</div>
         <label class="toggle-switch-wrapper" style="cursor: pointer;">
-          <input type="checkbox" id="dataSaverToggle" style="width: 20px; height: 20px; accent-color: var(--live-green);">
+          <input type="checkbox" id="dataSaverToggle" style="width: 20px; height: 20px; accent-color: var(--pi-gold);">
           <span data-i18n="dataSaverOn">Enabled (Optimized Quality)</span>
         </label>
       </div>
@@ -318,7 +318,7 @@
         </div>
         <div class="setting-desc" data-i18n="normalizerDesc">Balances volume across loud and quiet stations:</div>
         <label class="toggle-switch-wrapper" style="cursor: pointer;">
-          <input type="checkbox" id="normalizerToggle" checked style="width: 20px; height: 20px; accent-color: var(--live-green);">
+          <input type="checkbox" id="normalizerToggle" checked style="width: 20px; height: 20px; accent-color: var(--pi-gold);">
           <span id="normalizerStatusText" data-i18n="normalizerOn">Enabled (Balanced Audio)</span>
         </label>
       </div>
@@ -458,7 +458,7 @@
 
         <div class="volume-slider-box" style="display: flex; align-items: center; gap: 8px;">
           <span style="font-size: 14px;">🔊</span>
-          <input type="range" id="volumeSlider" min="0" max="1" step="0.05" value="0.8" style="width: 80px; accent-color: var(--live-green); cursor: pointer;">
+          <input type="range" id="volumeSlider" min="0" max="1" step="0.05" value="0.8" style="width: 80px; accent-color: var(--pi-gold); cursor: pointer;">
         </div>
       </div>
     </div>
@@ -613,8 +613,8 @@
   </div>
 
   <!-- SCRIPTS (deferred; catalog loads instantaneously via localStorage + Edge CDN /api/stations) -->
-  <script defer src="translations.js?v=6.2"></script>
-  <script defer src="search-directory.js?v=6.2"></script>
-  <script defer src="app.js?v=6.2"></script>
+  <script defer src="translations.js?v=6.3"></script>
+  <script defer src="search-directory.js?v=6.3"></script>
+  <script defer src="app.js?v=6.3"></script>
 </body>
 </html>

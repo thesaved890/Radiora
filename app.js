@@ -1925,9 +1925,9 @@ document.addEventListener("DOMContentLoaded", () => {
     if (isSubscriptionActive()) {
       if (trialCountdownBadge) {
         trialCountdownBadge.style.display = "inline-flex";
-        trialCountdownBadge.style.color = "var(--live-green)";
-        trialCountdownBadge.style.borderColor = "var(--live-green)";
-        trialCountdownBadge.style.background = "rgba(0, 230, 118, 0.15)";
+        trialCountdownBadge.style.color = "var(--pi-gold)";
+        trialCountdownBadge.style.borderColor = "var(--pi-gold)";
+        trialCountdownBadge.style.background = "rgba(230, 184, 76, 0.15)";
         const remDays = getSubscriptionRemainingDays();
         trialCountdownBadge.textContent = remDays === Infinity
           ? `👑 ${tStr("vipLifetimeBadge")}`
@@ -2082,7 +2082,7 @@ document.addEventListener("DOMContentLoaded", () => {
           headerReceiverBadge.style.borderColor = "var(--pi-gold)";
         } else {
           headerReceiverBadge.innerHTML = `<span>⚡</span> <span>${escapeHtml(tStr("passDaysShort", { days: remainingDays }))}</span>`;
-          headerReceiverBadge.style.borderColor = "var(--live-green)";
+          headerReceiverBadge.style.borderColor = "var(--pi-gold)";
         }
       } else {
         headerReceiverBadge.style.display = "none";
@@ -2103,9 +2103,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (active && trialCountdownBadge) {
       trialCountdownBadge.style.display = "inline-flex";
-      trialCountdownBadge.style.color = "var(--live-green)";
-      trialCountdownBadge.style.borderColor = "var(--live-green)";
-      trialCountdownBadge.style.background = "rgba(0, 230, 118, 0.15)";
+      trialCountdownBadge.style.color = "var(--pi-gold)";
+      trialCountdownBadge.style.borderColor = "var(--pi-gold)";
+      trialCountdownBadge.style.background = "rgba(230, 184, 76, 0.15)";
       trialCountdownBadge.textContent = remainingDays === Infinity
         ? `👑 ${tStr("vipLifetimeBadge")}`
         : `📻 ${tStr("unlockedDaysShort", { days: remainingDays })}`;

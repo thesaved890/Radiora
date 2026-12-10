@@ -20,6 +20,7 @@ console.log('\n=== Radiora Build & Compliance Verification ===\n');
 
 // 1. JS Syntax Check (Frontend + Serverless APIs + Helpers)
 const jsFiles = [
+  'server.js',
   'app.js',
   'translations.js',
   'search-directory.js',

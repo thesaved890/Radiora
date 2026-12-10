@@ -1,0 +1,14 @@
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+validation-key.txt
+public/
+node_modules/
+*.log
+.DS_Store
+Thumbs.db
+README.md
+.pi-onboard.json
+radiora_logo_source.png
