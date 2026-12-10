@@ -47,9 +47,13 @@ module.exports = async function handler(req, res) {
     }
 
     const stationId = (req.query && req.query.stationId) ? String(req.query.stationId).trim() : '';
-    const filter = stationId
-      ? `station_id=eq.${encodeURIComponent(stationId)}&order=created_at.desc&limit=60`
-      : 'order=created_at.desc&limit=60';
+    const country = (req.query && req.query.country) ? String(req.query.country).trim() : '';
+    let filter = 'order=created_at.desc&limit=60';
+    if (stationId) {
+      filter = `station_id=eq.${encodeURIComponent(stationId)}&order=created_at.desc&limit=60`;
+    } else if (country) {
+      filter = `country=ilike.${encodeURIComponent(country)}&order=created_at.desc&limit=60`;
+    }
 
     const cutoffIso = new Date(Date.now() - ONLINE_WINDOW_MS).toISOString();
 

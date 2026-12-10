@@ -27,7 +27,7 @@
   <script src="https://sdk.minepi.com/pi-sdk.js"></script>
 
   <!-- Stylesheet -->
-  <link rel="stylesheet" href="style.css?v=6.7">
+  <link rel="stylesheet" href="style.css?v=6.8">
 </head>
 <body>
 
@@ -114,6 +114,19 @@
       </button>
     </div>
   </nav>
+
+  <!-- Compact background audio strip (shown only when bottom player is minimized) -->
+  <div class="mini-audio-strip" id="miniAudioStrip" style="display: none;">
+    <div class="mini-audio-left">
+      <span class="mini-audio-dot" id="miniAudioDot"></span>
+      <span class="mini-audio-title" id="miniAudioTitle">Radiora</span>
+    </div>
+    <div class="mini-audio-actions">
+      <button type="button" id="miniPlayBtn" class="mini-audio-btn" aria-label="Play or Pause">⏸</button>
+      <button type="button" id="miniExpandBtn" class="mini-audio-btn" aria-label="Expand player">▲</button>
+      <button type="button" id="miniStopBtn" class="mini-audio-btn danger" aria-label="Stop and close station">✕</button>
+    </div>
+  </div>
 
   <!-- ============================================================
        HERO BANNER (WITH SUBTLE TRANSPARENT RADIORA WATERMARK)
@@ -356,11 +369,14 @@
         </div>
       </div>
 
-      <!-- Scope Switcher: Global | This Station -->
+      <!-- Scope Switcher: Global | Region | This Station -->
       <div class="livechat-scope-bar">
         <div class="livechat-scope-pills" role="tablist">
           <button type="button" class="scope-pill active" data-chat-scope="global">
             🌍 <span data-i18n="liveChatScopeGlobal">Global</span>
+          </button>
+          <button type="button" class="scope-pill" data-chat-scope="region">
+            📍 <span id="livechatRegionLabel" data-i18n="liveChatScopeRegion">Region</span>
           </button>
           <button type="button" class="scope-pill" data-chat-scope="station">
             📻 <span data-i18n="liveChatScopeStation">This Station</span>
@@ -435,6 +451,7 @@
        FLOATING AUDIO PLAYER (AUTO-HIDDEN WHEN IDLE + STOP/CLOSE BUTTON)
        ============================================================ -->
   <div class="player-bar hidden" id="playerBar">
+    <button type="button" id="minimizePlayerBtn" class="player-minimize-tab" aria-label="Minimize player to background">⌄</button>
     <div class="player-inner">
       <div class="player-details">
         <img 
@@ -660,8 +677,8 @@
   </div>
 
   <!-- SCRIPTS (deferred; catalog loads instantaneously via localStorage + Edge CDN /api/stations) -->
-  <script defer src="translations.js?v=6.7"></script>
-  <script defer src="search-directory.js?v=6.7"></script>
-  <script defer src="app.js?v=6.7"></script>
+  <script defer src="translations.js?v=6.8"></script>
+  <script defer src="search-directory.js?v=6.8"></script>
+  <script defer src="app.js?v=6.8"></script>
 </body>
 </html>
