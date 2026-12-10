@@ -1,15 +1,15 @@
 {
-  "name": "Pi Radio • Inform Me",
-  "short_name": "Pi Radio",
-  "id": "piradio-inform-me",
-  "description": "Application mondiale de radios, actualités, cultures et sports pour les Pionniers de Pi Network.",
+  "name": "Radiora",
+  "short_name": "Radiora",
+  "id": "radiora-global-radio",
+  "description": "Global live radio streaming Web3 dApp with free stations and micro-Pi premium passes.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#0c0618",
   "theme_color": "#0c0618",
-  "lang": "fr",
+  "lang": "en",
   "dir": "ltr",
   "categories": [
     "music",
@@ -38,9 +38,9 @@
   ],
   "shortcuts": [
     {
-      "name": "Actualités en direct",
-      "short_name": "Actualités",
-      "description": "Écoutez les journaux et radios d'actualité 24/7",
+      "name": "Live Global News",
+      "short_name": "News",
+      "description": "Listen to 24/7 international news radio stations",
       "url": "./index.html?tab=news",
       "icons": [
         {
@@ -50,9 +50,9 @@
       ]
     },
     {
-      "name": "Explorer les radios",
-      "short_name": "Explorer",
-      "description": "Moteur de recherche mondial par fréquence et pays",
+      "name": "Explore Radio Stations",
+      "short_name": "Explore",
+      "description": "Search global stations by frequency, city, or country",
       "url": "./index.html?tab=explore",
       "icons": [
         {

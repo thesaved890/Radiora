@@ -1,21 +1,21 @@
 {
-  "name": "piradio",
+  "name": "radiora",
   "version": "1.0.0",
-  "description": "Pi Radio - Inform Me • Pioneer Global Radio dApp",
+  "description": "Radiora — Global Live Radio Streaming Web3 dApp for Pi Network Pioneers",
   "main": "index.html",
   "scripts": {
+    "build": "node scripts/verify-build.js",
     "start": "npx serve -s . -l 3000",
     "dev": "python -m http.server 3000"
   },
   "keywords": [
-    "pi-network",
-    "pioneer",
+    "radiora",
     "radio",
     "streaming",
     "web3",
+    "pi-network",
     "pwa"
   ],
-  "author": "Pioneer Creator",
+  "author": "Radiora",
   "license": "MIT"
 }
-

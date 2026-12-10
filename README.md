@@ -1,71 +1,18 @@
-# 📻 Pi Radio • Inform Me
+# Radiora — Global Live Radio Streaming
 
-**Application de radio mondiale & d'information conçue pour les Pionniers de Pi Network.**
+**Global Web3 live radio streaming application built for the Pi Network ecosystem.**
 
----
+## Features
+- **360+ Verified Global Radio Stations** across Africa, Europe, Asia, the Americas, the Middle East, and Oceania, plus live worldwide search via the Radio Browser directory.
+- **Bilingual Interface (`EN | FR`)** with instant switching from the header bar (English default).
+- **Pi Network SDK v2 Integration**:
+  - Explicit Pi Sign-In (`Pi.authenticate`)
+  - Micro-Pi Access Passes & On-Air Dedications (`Pi.createPayment`), denominated strictly in Pi (`π`)
+  - Dynamic server-side `/validation-key.txt` from `PI_VALIDATION_KEY`
+- **Dual-Stream Audio Engine** with automatic mirror fallback, HLS support, sleep timer, data saver, and audio normalization.
 
-## 🌟 Fonctionnalités
-
-1. **Couverture Mondiale Complète :**
-   - **Afrique :** Nigeria (Cool FM, Wazobia FM), Côte d'Ivoire (RTI), Sénégal (RFM), Cameroun (CRTV), RDC (Radio Okapi), Afrique du Sud (SAfm), Ghana (Joy FM)...
-   - **Europe :** France (Franceinfo, France Inter, RFI), Royaume-Uni (BBC World Service), Espagne (Cadena SER, RNE), Allemagne (Deutschlandfunk), Italie (Rai 1)...
-   - **Asie :** Chine (China Radio International), Inde (All India Radio), Japon (NHK World), Vietnam (Voice of Vietnam VOV1), Corée (KBS)...
-   - **Amériques :** États-Unis (NPR, WNYC New York), Canada (CBC Radio One, ICI Radio-Canada), Brésil (CBN), Colombie (Caracol), Mexique (W Radio)...
-   - **Moyen-Orient :** Qatar (Al Jazeera Arabic), Maroc (Medi 1 Maghreb), Émirats Arabes Unis (Dubai Eye), Égypte (Radio Masr)...
-   - **Océanie :** Australie (ABC NewsRadio), Nouvelle-Zélande (RNZ)...
-
-2. **Multilingue Intégral (8 Langues) :**
-   - 🇫🇷 Français
-   - 🇬🇧 English
-   - 🇪🇸 Español
-   - 🇨🇳 中文 (Mandarin)
-   - 🇮🇳 हिन्दी (Hindi)
-   - 🇻🇳 Tiếng Việt (Vietnamien)
-   - 🇸🇦 العربية (Arabe avec support RTL droite-à-gauche automatique)
-   - 🇳🇬 Yorùbá (avec accents tonals complets)
-
-3. **Intégration Pi Network SDK :**
-   - Connexion Pioneer (`Pi.authenticate`)
-   - Système de pourboire en Pi (`Pi.createPayment`)
-   - Compatible 100% avec le Pi Browser sur iOS et Android
-
-4. **Recherche Mondiale en direct (Radio Browser API) :**
-   - Plus de 40 000 stations accessibles instantanément avec le bouton *Charger plus de radios*.
-
----
-
-## 🚀 Comment tester l'application sur votre PC
-
-### Méthode 1 : Directement dans le navigateur
-Double-cliquez simplement sur le fichier `index.html` situé dans `C:\Projects\piradio\index.html`.
-
-### Méthode 2 : Avec le serveur local (Recommandé)
-Ouvrez PowerShell dans le dossier `C:\Projects\piradio` et lancez :
+## Local Development
 ```powershell
-python -m http.server 3000
+npm run dev
 ```
-Puis ouvrez votre navigateur sur [http://localhost:3000](http://localhost:3000).
-
----
-
-## 🌐 Comment déployer chez LWS
-
-1. Connectez-vous à votre espace client **LWS**.
-2. Allez dans le gestionnaire de fichiers (**LWS File Manager**) ou utilisez **FileZilla** avec vos identifiants FTP fournis par LWS.
-3. Téléversez l'ensemble des fichiers de `C:\Projects\piradio` dans le dossier `public_html` (ou `htdocs`) de votre hébergement :
-   - `index.html`
-   - `style.css`
-   - `app.js`
-   - `stations.js`
-   - `translations.js`
-   - `manifest.json`
-4. Votre site sera instantanément en ligne sur votre nom de domaine (ex: `piradio.fr`) !
-
----
-
-## 📱 Tester dans le Pi Browser
-
-1. Ouvrez l'application **Pi Browser** sur votre smartphone.
-2. Dans la barre d'adresse du Pi Browser, tapez l'URL de votre site (ou votre adresse IP locale en test).
-3. Connectez-vous avec votre compte Pioneer !
-
+Then open `http://localhost:3000`.

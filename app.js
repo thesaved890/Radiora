@@ -1,10 +1,10 @@
-// Pi Radio v2.1 - Moteur Applicatif & Audio Haute Fiabilité
-// 6 Menus (Accueil, Explorer, Actualités, Cultures, Sports & Humour, Paramètres)
-// Axe 2 : Recherche Avancée (Fréquences FM, Sélecteur de Pays & Puces directes)
+// Radiora v1.0 - Global Live Radio Engine & Audio Controller
+// Bilingual EN | FR (English default) • Pi SDK v2 • Strictly Pi-denominated • Zero Simulation
 
 document.addEventListener("DOMContentLoaded", () => {
-  // Détection dynamique et intelligente de l'environnement (Testnet vs Mainnet)
-  const isMainnetDomain = window.location.hostname.includes("mainnet");
+  // Dynamic environment detection (Testnet vs Mainnet)
+  const hostname = window.location.hostname.toLowerCase();
+  const isMainnetDomain = hostname.includes("mainnet") || hostname.endsWith(".pinet.com");
   const forceSandbox = window.location.search.includes("sandbox=true");
   const forceMainnet = window.location.search.includes("sandbox=false");
   const isSandbox = forceMainnet ? false : (forceSandbox || !isMainnetDomain);
@@ -12,43 +12,52 @@ document.addEventListener("DOMContentLoaded", () => {
   if (window.Pi) {
     try {
       window.Pi.init({ version: "2.0", sandbox: isSandbox });
-      console.log(`[Pi Radio] Pi SDK v2.0 initialisé en mode ${isSandbox ? "Testnet (sandbox: true)" : "Mainnet (sandbox: false)"} sur ${window.location.hostname}.`);
+      console.log(`[Radiora] Pi SDK v2.0 initialized (${isSandbox ? "Testnet / sandbox" : "Mainnet"}) on ${window.location.hostname}.`);
     } catch (err) {
-      console.warn("[Pi Radio] Pi.init notification :", err);
+      console.warn("[Radiora] Pi.init warning:", err);
     }
   }
 
-  // Reverrouillage strict : suppression de toute fausse activation due au mode démo / simulation
-  const savedTxid = localStorage.getItem("piradio_receiver_txid");
+  // Cleanup any legacy/simulated keys from earlier builds
+  const legacyKeys = [
+    "piradio_receiver_activated",
+    "piradio_receiver_txid",
+    "piradio_subscription",
+    "piradio_station_trials",
+    "piradio_user",
+    "piradio_livechat_messages"
+  ];
+  legacyKeys.forEach((k) => localStorage.removeItem(k));
+
+  const savedTxid = localStorage.getItem("radiora_receiver_txid");
   if (!savedTxid || savedTxid.startsWith("sim_")) {
-    localStorage.removeItem("piradio_receiver_activated");
-    localStorage.removeItem("piradio_receiver_txid");
-    localStorage.removeItem("piradio_subscription");
-    localStorage.removeItem("piradio_station_trials");
+    localStorage.removeItem("radiora_receiver_activated");
+    localStorage.removeItem("radiora_receiver_txid");
+    localStorage.removeItem("radiora_subscription");
+    localStorage.removeItem("radiora_station_trials");
   }
-  const savedUser = JSON.parse(localStorage.getItem("piradio_user") || "null");
+  const savedUser = JSON.parse(localStorage.getItem("radiora_user") || "null");
   if (savedUser && savedUser.username === "PioneerGlobal") {
-    localStorage.removeItem("piradio_user");
+    localStorage.removeItem("radiora_user");
   }
 
-  // Chargement et validation de l'abonnement
+  // Load and validate stored subscription pass
   let savedSub = null;
   try {
-    savedSub = JSON.parse(localStorage.getItem("piradio_subscription") || "null");
-  } catch(e) {
+    savedSub = JSON.parse(localStorage.getItem("radiora_subscription") || "null");
+  } catch (e) {
     savedSub = null;
   }
 
   if (savedSub && savedSub.txid && savedSub.txid.startsWith("sim_")) {
-    localStorage.removeItem("piradio_subscription");
-    localStorage.removeItem("piradio_receiver_activated");
-    localStorage.removeItem("piradio_receiver_txid");
+    localStorage.removeItem("radiora_subscription");
+    localStorage.removeItem("radiora_receiver_activated");
+    localStorage.removeItem("radiora_receiver_txid");
     savedSub = null;
   }
 
-  // Vérifier expiration de l'abonnement s'il a une date de fin
   if (savedSub && savedSub.expiresAt && Date.now() > savedSub.expiresAt) {
-    localStorage.removeItem("piradio_receiver_activated");
+    localStorage.removeItem("radiora_receiver_activated");
   }
 
   const isSubActiveInitial = Boolean(
@@ -57,22 +66,55 @@ document.addEventListener("DOMContentLoaded", () => {
     !savedSub.txid.startsWith("sim_") &&
     (!savedSub.expiresAt || Date.now() < savedSub.expiresAt)
   ) || Boolean(
-    localStorage.getItem("piradio_receiver_activated") === "true" &&
-    localStorage.getItem("piradio_receiver_txid") &&
-    !localStorage.getItem("piradio_receiver_txid").startsWith("sim_")
+    localStorage.getItem("radiora_receiver_activated") === "true" &&
+    localStorage.getItem("radiora_receiver_txid") &&
+    !localStorage.getItem("radiora_receiver_txid").startsWith("sim_")
   );
 
-  // --- ÉTAT GLOBAL DE L'APPLICATION ---
+  // Bilingual language init (EN default for Hackathon Jury, only EN or FR allowed)
+  const storedLang = localStorage.getItem("radiora_lang");
+  const initialLang = (storedLang === "fr" || storedLang === "en") ? storedLang : "en";
+
+  // Read instant localStorage station cache (0 ms homepage render on return visits)
+  function readCachedCatalog() {
+    try {
+      const raw = localStorage.getItem("radiora_stations_cache_v1");
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed && parsed.stations) ? parsed.stations : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function writeCachedCatalog(stations) {
+    try {
+      localStorage.setItem("radiora_stations_cache_v1", JSON.stringify({
+        ts: Date.now(),
+        stations
+      }));
+    } catch {
+      // Ignore quota errors
+    }
+  }
+
+  const initialCachedStations = readCachedCatalog();
+
+  // --- GLOBAL APP STATE ---
   const state = {
-    lang: localStorage.getItem("piradio_lang") || "fr",
+    lang: initialLang,
     activeTab: "home", // home, explore, news, culture, sports, livechat, settings
     activeContinent: "all",
     selectedCountry: "all",
     selectedBand: "all",
     searchQuery: "",
     searchDebounceTimer: null,
-    stations: [...CURATED_STATIONS],
+    catalogStations: initialCachedStations,
+    catalogLoading: initialCachedStations.length === 0,
+    stations: [...initialCachedStations],
     apiStations: [],
+    visibleCount: 36,
+    pinetSubdomain: localStorage.getItem("radiora_pinet_subdomain") || "radiora",
     currentStation: null,
     pendingStationToPlay: null,
     isFallback: false,
@@ -82,16 +124,22 @@ document.addEventListener("DOMContentLoaded", () => {
     watchdogInterval: null,
     sleepTimerSeconds: 0,
     sleepTimerInterval: null,
-    dataSaver: localStorage.getItem("piradio_datasaver") === "true",
-    favorites: JSON.parse(localStorage.getItem("piradio_favs") || "[]"),
-    pioneerUser: JSON.parse(localStorage.getItem("piradio_user") || "null"),
+    dataSaver: localStorage.getItem("radiora_datasaver") === "true",
+    favorites: JSON.parse(localStorage.getItem("radiora_favs") || "[]"),
+    pioneerUser: JSON.parse(localStorage.getItem("radiora_user") || "null"),
+    sessionToken: localStorage.getItem("radiora_session_token") || null,
+    authInFlight: false,
+    notifications: [],
+    unreadNotifications: 0,
+    livechatMessages: [],
     subscription: savedSub,
-    selectedPlanId: "plan_1y", // Plan 1 An sélectionné par défaut
+    selectedPlanId: "plan_1y",
     isBoosted: false,
-    isNormalizerOn: localStorage.getItem("piradio_normalizer") !== "false",
+    isNormalizerOn: localStorage.getItem("radiora_normalizer") !== "false",
     isReceiverActivated: isSubActiveInitial,
-    stationTrials: JSON.parse(localStorage.getItem("piradio_station_trials") || "{}"),
+    stationTrials: JSON.parse(localStorage.getItem("radiora_station_trials") || "{}"),
     trialTimerInterval: null,
+    trialHeartbeatSeconds: 0,
     audio: new Audio(),
     hls: null
   };
@@ -116,7 +164,9 @@ document.addEventListener("DOMContentLoaded", () => {
   const livechatStationName = document.getElementById("livechatStationName");
   const sendFreeMessageBtn = document.getElementById("sendFreeMessageBtn");
   const sendSuperChatBtn = document.getElementById("sendSuperChatBtn");
+  const onairTickerBar = document.getElementById("onairTickerBar");
   const onairTickerContent = document.getElementById("onairTickerContent");
+  const langSwitchButtons = document.querySelectorAll("[data-lang-btn]");
   const totalCountEl = document.getElementById("totalCount");
   const searchInput = document.getElementById("searchInput");
   const clearSearchBtn = document.getElementById("clearSearchBtn");
@@ -130,6 +180,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const continentPills = document.getElementById("continentPills");
   const heroSection = document.getElementById("heroSection");
   const searchSection = document.getElementById("searchSection");
+  const showMoreCatalogBtn = document.getElementById("showMoreCatalogBtn");
   const loadMoreBtn = document.getElementById("loadMoreBtn");
   
   // Lecteur (Axe 3 : Navigation, Boost & Partage)
@@ -147,13 +198,38 @@ document.addEventListener("DOMContentLoaded", () => {
   const toastNotification = document.getElementById("toastNotification");
   const trialCountdownBadge = document.getElementById("trialCountdownBadge");
   
-  // Auth Pi Network & Modale Connexion Obligatoire
+  // Pi Network Auth, Avatar, Profile, Notification Bell & Auth Gate Modal
   const authBtn = document.getElementById("authBtn");
+  const authLiveDot = document.getElementById("authLiveDot");
+  const authSpinner = document.getElementById("authSpinner");
+  const authAvatar = document.getElementById("authAvatar");
   const authBtnText = document.getElementById("authBtnText");
   const disconnectBtn = document.getElementById("disconnectBtn");
   const authGateModal = document.getElementById("authGateModal");
   const authGateConnectBtn = document.getElementById("authGateConnectBtn");
+  const authGateSpinner = document.getElementById("authGateSpinner");
+  const authGateIcon = document.getElementById("authGateIcon");
+  const authGateBtnLabel = document.getElementById("authGateBtnLabel");
+  const openPiBrowserLink = document.getElementById("openPiBrowserLink");
+  const openPiBrowserNote = document.getElementById("openPiBrowserNote");
   const closeAuthGateBtn = document.getElementById("closeAuthGateBtn");
+
+  // Personal Notification Bell (isolated per pioneer_uid)
+  const notifBellWrapper = document.getElementById("notifBellWrapper");
+  const notifBellBtn = document.getElementById("notifBellBtn");
+  const notifBadge = document.getElementById("notifBadge");
+  const notifDropdown = document.getElementById("notifDropdown");
+  const notifList = document.getElementById("notifList");
+  const notifMarkAllReadBtn = document.getElementById("notifMarkAllReadBtn");
+
+  // Profile & Avatar Upload Modal
+  const profileModal = document.getElementById("profileModal");
+  const profileAvatarPreview = document.getElementById("profileAvatarPreview");
+  const profileUsernameDisplay = document.getElementById("profileUsernameDisplay");
+  const avatarFileInput = document.getElementById("avatarFileInput");
+  const uploadAvatarBtn = document.getElementById("uploadAvatarBtn");
+  const removeAvatarBtn = document.getElementById("removeAvatarBtn");
+  const closeProfileModalBtn = document.getElementById("closeProfileModalBtn");
 
   // Paramètres & PWA (Axe 4)
   const langSelectSetting = document.getElementById("langSelectSetting");
@@ -164,7 +240,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const pwaInstallBtn = null;
   const pwaInstalledNotice = null;
 
-  // Modale Abonnements & Pass Pi Radio (GCV Officiel)
+  // Radiora Access Passes Modal (100% Pi-denominated)
   const receiverModal = document.getElementById("receiverModal");
   const activateReceiverBtn = document.getElementById("activateReceiverBtn");
   const closeReceiverBtn = document.getElementById("closeReceiverBtn");
@@ -177,49 +253,52 @@ document.addEventListener("DOMContentLoaded", () => {
   const SUBSCRIPTION_PLANS = {
     plan_3m: {
       id: "plan_3m",
-      name: "Pass 3 Mois",
+      nameEn: "3-Month Pass",
+      nameFr: "Pass 3 Mois",
       durationDays: 90,
       pricePi: 0.00005,
-      gcvUsd: "15,71 $",
-      monthlyUsd: "~5,24 $/mois",
-      labelFr: "Activer le Pass 3 Mois (0.00005 π)",
-      labelEn: "Activate 3 Months Pass (0.00005 π)",
-      memo: "Abonnement Pi Radio - Pass 3 Mois (0.00005 π)"
+      btnKey: "planBtn3m",
+      memo: "Radiora Access Pass - 3 Months (0.00005 Pi)"
     },
     plan_6m: {
       id: "plan_6m",
-      name: "Pass 6 Mois",
+      nameEn: "6-Month Pass",
+      nameFr: "Pass 6 Mois",
       durationDays: 180,
       pricePi: 0.000086,
-      gcvUsd: "27,13 $",
-      monthlyUsd: "~4,52 $/mois",
-      labelFr: "Activer le Pass 6 Mois (0.000086 π)",
-      labelEn: "Activate 6 Months Pass (0.000086 π)",
-      memo: "Abonnement Pi Radio - Pass 6 Mois (0.000086 π)"
+      btnKey: "planBtn6m",
+      memo: "Radiora Access Pass - 6 Months (0.000086 Pi)"
     },
     plan_1y: {
       id: "plan_1y",
-      name: "Pass 1 An",
+      nameEn: "1-Year Pass",
+      nameFr: "Pass 1 An",
       durationDays: 365,
       pricePi: 0.00015,
-      gcvUsd: "46,99 $",
-      monthlyUsd: "~3,92 $/mois",
-      labelFr: "Activer le Pass 1 An (0.00015 π)",
-      labelEn: "Activate 1 Year Pass (0.00015 π)",
-      memo: "Abonnement Pi Radio - Pass 1 An (0.00015 π)"
+      btnKey: "planBtn1y",
+      memo: "Radiora Access Pass - 1 Year (0.00015 Pi)"
     },
     plan_vip: {
       id: "plan_vip",
-      name: "Pass VIP à Vie",
+      nameEn: "Lifetime VIP Pass",
+      nameFr: "Pass VIP à Vie",
       durationDays: 0,
       pricePi: 0.00050,
-      gcvUsd: "157,08 $",
-      monthlyUsd: "Accès Permanent Définitif",
-      labelFr: "Activer le Pass VIP à Vie (0.00050 π)",
-      labelEn: "Activate Lifetime VIP Pass (0.00050 π)",
-      memo: "Abonnement Pi Radio - Pass VIP Prestige à Vie (0.00050 π)"
+      btnKey: "planBtnVip",
+      memo: "Radiora Access Pass - Lifetime VIP (0.00050 Pi)"
     }
   };
+
+  function tStr(key, params) {
+    const dict = TRANSLATIONS[state.lang] || TRANSLATIONS.en;
+    let val = dict[key] !== undefined ? dict[key] : (TRANSLATIONS.en[key] || key);
+    if (params && typeof val === "string") {
+      Object.keys(params).forEach((k) => {
+        val = val.replace(new RegExp(`\\{${k}\\}`, "g"), String(params[k]));
+      });
+    }
+    return val;
+  }
 
   // Badge officiel avec drapeau national (anti-photos génériques et safe SVG)
   function getFlagFallback(code) {
@@ -1052,42 +1131,94 @@ document.addEventListener("DOMContentLoaded", () => {
     return getFlagFallback(st.code);
   }
 
-  // Chargement et fusion des stations favorites enregistrées par le Pionnier
+  // Load and merge Pioneer's saved favorite stations with CDN catalog
   function loadSavedStations() {
     try {
-      const saved = JSON.parse(localStorage.getItem("piradio_saved_stations") || "[]");
-      const existingIds = new Set(CURATED_STATIONS.map(s => s.id));
+      const saved = JSON.parse(localStorage.getItem("radiora_saved_stations") || "[]");
+      const existingIds = new Set(state.catalogStations.map(s => s.id));
       const extra = saved.filter(s => !existingIds.has(s.id));
-      state.stations = [...CURATED_STATIONS, ...extra];
+      state.stations = [...state.catalogStations, ...extra];
     } catch (e) {
-      state.stations = [...CURATED_STATIONS];
+      state.stations = [...state.catalogStations];
     }
   }
 
-  // Enregistrer ou retirer une station des favoris (persistance locale intégrale)
+  // Automatic client-side retry helper (3x) for critical Pi & server API calls
+  async function fetchWithRetry(url, options = {}, maxAttempts = 3) {
+    let lastErr = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const res = await fetch(url, options);
+        if (res.ok || (res.status < 500 && res.status !== 429)) {
+          return res;
+        }
+        lastErr = new Error(`HTTP ${res.status}`);
+      } catch (err) {
+        lastErr = err;
+      }
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 400 * Math.pow(2, attempt - 1)));
+      }
+    }
+    throw lastErr || new Error("Network request failed");
+  }
+
+  function getAuthHeaders() {
+    const headers = { "Content-Type": "application/json" };
+    if (state.sessionToken) {
+      headers.Authorization = `Bearer ${state.sessionToken}`;
+    }
+    return headers;
+  }
+
+  // Fetch public catalog from Edge CDN (/api/stations) and refresh localStorage cache
+  async function loadStationsCatalog() {
+    try {
+      const res = await fetchWithRetry("/api/stations", { method: "GET" }, 2);
+      if (!res.ok) throw new Error("Stations endpoint unavailable");
+      const data = await res.json();
+      if (data && Array.isArray(data.stations)) {
+        state.catalogStations = data.stations;
+        if (data.pinetSubdomain) {
+          state.pinetSubdomain = data.pinetSubdomain;
+          localStorage.setItem("radiora_pinet_subdomain", data.pinetSubdomain);
+          updatePiBrowserDeepLink();
+        }
+        writeCachedCatalog(data.stations);
+      }
+    } catch (err) {
+      console.warn("[Radiora] Catalog refresh note:", err.message);
+    } finally {
+      state.catalogLoading = false;
+      loadSavedStations();
+      populateCountryDropdown();
+      renderStations();
+    }
+  }
+
+  // Save or remove a station from favorites
   function toggleFavorite(st) {
     const idx = state.favorites.indexOf(st.id);
-    let saved = JSON.parse(localStorage.getItem("piradio_saved_stations") || "[]");
+    let saved = JSON.parse(localStorage.getItem("radiora_saved_stations") || "[]");
 
     if (idx >= 0) {
       state.favorites.splice(idx, 1);
       saved = saved.filter(s => s.id !== st.id);
     } else {
       state.favorites.push(st.id);
-      const isCurated = CURATED_STATIONS.some(s => s.id === st.id);
-      if (!isCurated && !saved.some(s => s.id === st.id)) {
+      const isCatalog = state.catalogStations.some(s => s.id === st.id);
+      if (!isCatalog && !saved.some(s => s.id === st.id)) {
         saved.push(st);
       }
     }
 
-    localStorage.setItem("piradio_favs", JSON.stringify(state.favorites));
-    localStorage.setItem("piradio_saved_stations", JSON.stringify(saved));
+    localStorage.setItem("radiora_favs", JSON.stringify(state.favorites));
+    localStorage.setItem("radiora_saved_stations", JSON.stringify(saved));
     loadSavedStations();
     populateCountryDropdown();
     renderStations();
 
-    const t = TRANSLATIONS[state.lang] || TRANSLATIONS.fr;
-    showToast(idx >= 0 ? (t.favorites + " : retirée") : "⭐ Station enregistrée dans l'app !");
+    showToast(idx >= 0 ? tStr("favRemoved") : `⭐ ${tStr("favAdded")}`);
   }
 
   // ============================================================
@@ -1119,7 +1250,7 @@ document.addEventListener("DOMContentLoaded", () => {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: station.name,
         artist: `${station.country} • ${station.frequency ? station.frequency + ' FM' : station.band}`,
-        album: "Pi Radio • Inform Me",
+        album: "Radiora",
         artwork: artwork
       });
 
@@ -1184,8 +1315,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const sortedCountries = Array.from(countriesMap.entries()).sort((a, b) => a[0].localeCompare(b[0]));
     
-    // Garder la première option "Tous les pays"
-    countrySelect.innerHTML = `<option value="all" data-i18n="allCountries">🌍 ${TRANSLATIONS[state.lang].allCountries || "Tous les pays"}</option>`;
+    // Keep first option "All Countries"
+    countrySelect.innerHTML = `<option value="all" data-i18n="allCountries">🌍 ${tStr("allCountries")}</option>`;
     
     sortedCountries.forEach(([country, code]) => {
       const opt = document.createElement("option");
@@ -1204,7 +1335,7 @@ document.addEventListener("DOMContentLoaded", () => {
     let chips = [];
 
     if (state.selectedBand === "AM") {
-      freqChipLabel.textContent = t.freqLabelAM || "Fréquences AM :";
+      freqChipLabel.textContent = tStr("freqLabelAM");
       chips = [
         { label: "540 AM", val: "540" },
         { label: "640 AM", val: "640" },
@@ -1215,7 +1346,7 @@ document.addEventListener("DOMContentLoaded", () => {
         { label: "1530 AM", val: "1530" }
       ];
     } else if (state.selectedBand === "FM") {
-      freqChipLabel.textContent = t.freqLabelFM || "Fréquences FM :";
+      freqChipLabel.textContent = tStr("freqLabelFM");
       chips = [
         { label: "89.5 FM", val: "89.5" },
         { label: "92.9 FM", val: "92.9" },
@@ -1227,7 +1358,7 @@ document.addEventListener("DOMContentLoaded", () => {
         { label: "105.5 FM", val: "105.5" }
       ];
     } else if (state.selectedBand === "WEB") {
-      freqChipLabel.textContent = t.freqLabelWEB || "Stations Web :";
+      freqChipLabel.textContent = tStr("freqLabelWEB");
       chips = [
         { label: "News 24", val: "News" },
         { label: "Jazz", val: "Jazz" },
@@ -1236,7 +1367,7 @@ document.addEventListener("DOMContentLoaded", () => {
         { label: "Culture", val: "Culture" }
       ];
     } else {
-      freqChipLabel.textContent = t.freqLabelAll || "Fréquences & Ondes :";
+      freqChipLabel.textContent = tStr("freqLabelAll");
       chips = [
         { label: "89.5 FM", val: "89.5" },
         { label: "93.9 FM", val: "93.9" },
@@ -1254,21 +1385,23 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // ============================================================
-  // 1. TRADUCTION & GESTION DES 8 LANGUES (i18n)
+  // 1. BILINGUAL i18n ENGINE (EN | FR ONLY, EN DEFAULT)
   // ============================================================
   function applyLanguage(langCode) {
-    if (!TRANSLATIONS[langCode]) langCode = "fr";
-    state.lang = langCode;
-    localStorage.setItem("piradio_lang", langCode);
-    
-    if (langSelectSetting) langSelectSetting.value = langCode;
+    const safeLang = (langCode === "fr" || langCode === "en") ? langCode : "en";
+    state.lang = safeLang;
+    localStorage.setItem("radiora_lang", safeLang);
 
-    // Support RTL pour l'Arabe
-    const isRtl = langCode === "ar";
-    document.documentElement.setAttribute("dir", isRtl ? "rtl" : "ltr");
-    document.documentElement.lang = langCode;
+    if (langSelectSetting) langSelectSetting.value = safeLang;
+    langSwitchButtons.forEach(btn => {
+      btn.classList.toggle("active", btn.getAttribute("data-lang-btn") === safeLang);
+    });
 
-    const t = TRANSLATIONS[langCode];
+    document.documentElement.setAttribute("dir", "ltr");
+    document.documentElement.lang = safeLang;
+
+    const t = TRANSLATIONS[safeLang] || TRANSLATIONS.en;
+    document.title = t.pageTitle;
 
     document.querySelectorAll("[data-i18n]").forEach(el => {
       const key = el.getAttribute("data-i18n");
@@ -1276,10 +1409,17 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     if (searchInput) searchInput.placeholder = t.searchPlaceholder;
+    if (clearSearchBtn) clearSearchBtn.title = t.clearSearchTitle;
+    if (livechatInput) livechatInput.placeholder = t.liveChatInputPlaceholder;
+    if (prevStationBtn) prevStationBtn.title = t.prevStationTitle;
+    if (nextStationBtn) nextStationBtn.title = t.nextStationTitle;
+    if (masterPlayBtn) masterPlayBtn.title = t.playPauseTitle;
+    if (volumeBoostBtn) volumeBoostBtn.title = t.boostTitle;
     if (countrySelect && countrySelect.options[0]) {
       countrySelect.options[0].textContent = `🌍 ${t.allCountries}`;
     }
 
+    selectSubscriptionPlan(state.selectedPlanId || "plan_1y");
     updateFrequencyChips();
     updatePlayerStatusUI();
     updateAuthUI();
@@ -1290,23 +1430,27 @@ document.addEventListener("DOMContentLoaded", () => {
   // ============================================================
   // 2. GESTION DES 6 ONGLETS DE NAVIGATION
   // ============================================================
-  navTabs.forEach(tab => {
+    navTabs.forEach(tab => {
     tab.addEventListener("click", () => {
       navTabs.forEach(t => t.classList.remove("active"));
       tab.classList.add("active");
       state.activeTab = tab.getAttribute("data-tab");
       state.searchQuery = "";
+      state.visibleCount = 36;
       if (searchInput) {
         searchInput.value = "";
         clearSearchBtn.style.display = "none";
       }
       document.querySelectorAll(".freq-chip").forEach(c => c.classList.remove("active"));
       renderView();
+      if (state.activeTab === "livechat") {
+        fetchLiveChatFromServer();
+      }
     });
   });
 
   function updateSectionTitle() {
-    const t = TRANSLATIONS[state.lang] || TRANSLATIONS.fr;
+    const t = TRANSLATIONS[state.lang] || TRANSLATIONS.en;
     const isSearching = state.searchQuery.trim() !== "";
     const isFiltered = (state.selectedBand && state.selectedBand !== "all") || (state.selectedCountry && state.selectedCountry !== "all");
 
@@ -1314,7 +1458,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (isSearching || isFiltered || state.activeTab !== "home") {
         sectionBackBtn.style.display = "inline-flex";
         if (sectionBackBtnText) {
-          sectionBackBtnText.textContent = t.backToHome || "Retour";
+          sectionBackBtnText.textContent = t.backToHome;
         }
       } else {
         sectionBackBtn.style.display = "none";
@@ -1322,14 +1466,14 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     if (isSearching) {
-      sectionTitleText.textContent = `${t.searchResultsFor || "Résultats pour"} "${state.searchQuery}"`;
+      sectionTitleText.textContent = `${t.searchResultsFor} "${state.searchQuery}"`;
     } else if (state.selectedBand === "FAV") {
-      sectionTitleText.textContent = `⭐ ${t.myFavorites || "Mes Radios Favorites"}`;
+      sectionTitleText.textContent = `⭐ ${t.myFavorites}`;
     } else if (state.activeTab === "explore") {
       sectionTitleText.textContent = t.navExplore;
     } else if (state.activeTab === "home") {
       if (state.favorites.length > 0 && !isFiltered) {
-        sectionTitleText.textContent = "📻 Toutes les Radios Mondiales";
+        sectionTitleText.textContent = `📻 ${t.allGlobalStations}`;
       } else {
         sectionTitleText.textContent = t.featuredNews;
       }
@@ -1569,16 +1713,16 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const lockedForUser = isStationLocked(st);
     let trialTagHtml = "";
-    const t = TRANSLATIONS[state.lang] || TRANSLATIONS.fr;
+    const t = TRANSLATIONS[state.lang] || TRANSLATIONS.en;
     if (lockedForUser) {
       const remaining = getStationRemainingSeconds(st.id);
       if (remaining <= 0) {
-        trialTagHtml = `<span class="card-trial-badge" style="border-color: #ff5252; color: #ff5252; background: rgba(255, 82, 82, 0.15);">${t.trialCardExpired || '🔒 Essai terminé'}</span>`;
+        trialTagHtml = `<span class="card-trial-badge" style="border-color: #ff5252; color: #ff5252; background: rgba(255, 82, 82, 0.15);">🔒 ${t.trialCardExpired}</span>`;
       } else {
-        trialTagHtml = `<span class="card-trial-badge">${t.trialCardBadge || '🔒 Essai 3min'}</span>`;
+        trialTagHtml = `<span class="card-trial-badge">🔒 ${t.trialCardBadge}</span>`;
       }
     } else if (isSubscriptionActive() && (st.locked || st.id.startsWith("rb_"))) {
-      trialTagHtml = `<span class="card-unlocked-badge">${t.trialUnlocked || '📻 Débloqué'}</span>`;
+      trialTagHtml = `<span class="card-unlocked-badge">📻 ${t.trialUnlocked}</span>`;
     }
 
     const card = document.createElement("div");
@@ -1601,7 +1745,7 @@ document.addEventListener("DOMContentLoaded", () => {
         <div class="sound-wave-bar"></div>
       </div>
       <div class="card-actions">
-        <button class="card-fav-btn ${isFav ? 'active' : ''}" data-id="${st.id}" title="${isFav ? 'Retirer des favoris' : 'Enregistrer dans l\'App'}" aria-label="Favoris">
+        <button class="card-fav-btn ${isFav ? 'active' : ''}" data-id="${st.id}" title="${isFav ? t.favRemoveTitle : t.favAddTitle}" aria-label="${t.favorites}">
           ${isFav ? '★' : '☆'}
         </button>
         <button class="card-play-action" aria-label="Play">
@@ -1670,7 +1814,8 @@ document.addEventListener("DOMContentLoaded", () => {
       });
 
       if (favoritesCountBadge) {
-        favoritesCountBadge.textContent = `${favList.length} radio${favList.length > 1 ? "s" : ""}`;
+        const unit = favList.length > 1 ? tStr("favCountPlural") : tStr("favCountSingle");
+        favoritesCountBadge.textContent = `${favList.length} ${unit}`;
       }
 
       favList.forEach(st => {
@@ -1686,33 +1831,68 @@ document.addEventListener("DOMContentLoaded", () => {
     renderFavoritesSection();
     const list = getFilteredList();
     stationsGrid.innerHTML = "";
-    const t = TRANSLATIONS[state.lang] || TRANSLATIONS.fr;
+    const t = TRANSLATIONS[state.lang] || TRANSLATIONS.en;
+
+    // Cold 1st visit before Edge CDN catalog arrives: show discreet dark shimmer skeletons (zero spinner/flash)
+    if (state.catalogLoading && list.length === 0) {
+      totalCountEl.textContent = "";
+      if (showMoreCatalogBtn) showMoreCatalogBtn.style.display = "none";
+      const frag = document.createDocumentFragment();
+      for (let i = 0; i < 6; i++) {
+        const sk = document.createElement("div");
+        sk.className = "station-skeleton-card";
+        frag.appendChild(sk);
+      }
+      stationsGrid.appendChild(frag);
+      return;
+    }
 
     totalCountEl.textContent = `${list.length} ${t.onlineCount}`;
 
     if (list.length === 0) {
+      if (showMoreCatalogBtn) showMoreCatalogBtn.style.display = "none";
       const isFavMode = state.selectedBand === "FAV";
       stationsGrid.innerHTML = `
         <div style="grid-column: 1/-1; text-align: center; padding: 50px 20px; color: var(--text-muted);">
           <div style="font-size: 48px; margin-bottom: 12px;">${isFavMode ? "⭐" : "📻"}</div>
-          <p style="font-size: 1.1rem;">${isFavMode ? (t.noFavoritesYet || "Aucune radio favorite pour le moment.") : t.noResults}</p>
+          <p style="font-size: 1.1rem;">${isFavMode ? t.noFavoritesYet : t.noResults}</p>
         </div>
       `;
       return;
     }
 
-    list.forEach(st => {
-      stationsGrid.appendChild(createStationCard(st));
+    // Windowed DOM rendering for instant mobile paint
+    const toDisplay = list.slice(0, state.visibleCount);
+    const frag = document.createDocumentFragment();
+    toDisplay.forEach(st => {
+      frag.appendChild(createStationCard(st));
+    });
+    stationsGrid.appendChild(frag);
+
+    if (showMoreCatalogBtn) {
+      const remaining = list.length - toDisplay.length;
+      if (remaining > 0) {
+        showMoreCatalogBtn.style.display = "inline-flex";
+        showMoreCatalogBtn.textContent = tStr("showMoreStations", { count: remaining });
+      } else {
+        showMoreCatalogBtn.style.display = "none";
+      }
+    }
+  }
+
+  if (showMoreCatalogBtn) {
+    showMoreCatalogBtn.addEventListener("click", () => {
+      state.visibleCount += 36;
+      renderStations();
     });
   }
 
   // ============================================================
-  // GESTION DU POSTE PI RADIO & ESSAI 3 MINUTES PAR STATION (ÉTAPE 1 & 2)
+  // RADIORA PREMIUM ACCESS PASS & 3-MINUTE PREVIEW MANAGEMENT
   // ============================================================
   function isStationLocked(station) {
     if (!station) return false;
     if (isSubscriptionActive()) return false;
-    // Une station est verrouillée si station.locked === true ou si issue d'une recherche (rb_...)
     return station.locked === true || station.id.startsWith("rb_");
   }
 
@@ -1720,7 +1900,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (isSubscriptionActive()) return 999999;
     if (!stId) return 180;
     if (state.stationTrials[stId] === undefined) {
-      return 180; // 3 minutes complètes garanties
+      return 180;
     }
     return Math.max(0, state.stationTrials[stId]);
   }
@@ -1740,7 +1920,9 @@ document.addEventListener("DOMContentLoaded", () => {
         trialCountdownBadge.style.borderColor = "var(--live-green)";
         trialCountdownBadge.style.background = "rgba(0, 230, 118, 0.15)";
         const remDays = getSubscriptionRemainingDays();
-        trialCountdownBadge.textContent = remDays === Infinity ? "👑 VIP à Vie" : `📻 Débloqué (${remDays}j)`;
+        trialCountdownBadge.textContent = remDays === Infinity
+          ? `👑 ${tStr("vipLifetimeBadge")}`
+          : `📻 ${tStr("unlockedDaysShort", { days: remDays })}`;
       }
       return;
     }
@@ -1758,23 +1940,31 @@ document.addEventListener("DOMContentLoaded", () => {
       trialCountdownBadge.style.color = "var(--pi-gold)";
       trialCountdownBadge.style.borderColor = "var(--pi-gold)";
       trialCountdownBadge.style.background = "rgba(243, 180, 63, 0.18)";
-      const t = TRANSLATIONS[state.lang] || TRANSLATIONS.fr;
-      const label = t.trialBadge || "⏳ Essai";
-      trialCountdownBadge.textContent = `${label} : ${formatTrialTime(remaining)}`;
+      trialCountdownBadge.textContent = `⏳ ${tStr("trialBadge")}: ${formatTrialTime(remaining)}`;
     }
 
+    state.trialHeartbeatSeconds = 0;
     state.trialTimerInterval = setInterval(() => {
-      // Décompte UNIQUEMENT quand le son est réellement en cours de lecture
       if (!state.isPlaying || state.audio.paused || state.audio.ended) return;
 
       remaining--;
+      state.trialHeartbeatSeconds++;
       state.stationTrials[stId] = remaining;
-      localStorage.setItem("piradio_station_trials", JSON.stringify(state.stationTrials));
+      localStorage.setItem("radiora_station_trials", JSON.stringify(state.stationTrials));
 
       if (trialCountdownBadge) {
-        const t = TRANSLATIONS[state.lang] || TRANSLATIONS.fr;
-        const label = t.trialBadge || "⏳ Essai";
-        trialCountdownBadge.textContent = `${label} : ${formatTrialTime(remaining)}`;
+        trialCountdownBadge.textContent = `⏳ ${tStr("trialBadge")}: ${formatTrialTime(remaining)}`;
+      }
+
+      // Sync elapsed preview time with server every 15s (or on expiration)
+      if (state.sessionToken && (state.trialHeartbeatSeconds >= 15 || remaining <= 0)) {
+        const delta = state.trialHeartbeatSeconds;
+        state.trialHeartbeatSeconds = 0;
+        fetch("/api/stream-access", {
+          method: "POST",
+          headers: getAuthHeaders(),
+          body: JSON.stringify({ stationId: stId, action: "heartbeat", elapsedSeconds: delta })
+        }).catch(() => {});
       }
 
       if (remaining <= 0) {
@@ -1797,15 +1987,12 @@ document.addEventListener("DOMContentLoaded", () => {
     masterPlayIcon.textContent = "▶";
     updatePlayerStatusUI();
     if (trialCountdownBadge) {
-      const t = TRANSLATIONS[state.lang] || TRANSLATIONS.fr;
-      trialCountdownBadge.textContent = t.trialExpired || "🔒 Essai 3min terminé";
+      trialCountdownBadge.textContent = `🔒 ${tStr("trialExpired")}`;
     }
-    const t = TRANSLATIONS[state.lang] || TRANSLATIONS.fr;
-    showToast(t.trialExpired || "Période d'essai de 3 minutes terminée pour cette station !");
+    showToast(tStr("trialExpiredToast"));
     openReceiverModal();
   }
 
-  // Vérifier si un abonnement ou une licence est actuellement actif
   function isSubscriptionActive() {
     if (state.subscription) {
       if (state.subscription.planId === "plan_vip") return true;
@@ -1815,12 +2002,11 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     return Boolean(
       state.isReceiverActivated &&
-      localStorage.getItem("piradio_receiver_txid") &&
-      !localStorage.getItem("piradio_receiver_txid").startsWith("sim_")
+      localStorage.getItem("radiora_receiver_txid") &&
+      !localStorage.getItem("radiora_receiver_txid").startsWith("sim_")
     );
   }
 
-  // Nombre de jours restants sur l'abonnement
   function getSubscriptionRemainingDays() {
     if (!isSubscriptionActive()) return 0;
     if (state.subscription && state.subscription.planId === "plan_vip") return Infinity;
@@ -1831,7 +2017,6 @@ document.addEventListener("DOMContentLoaded", () => {
     return Infinity;
   }
 
-  // Sélection visuelle d'un plan dans la modale
   function selectSubscriptionPlan(planId) {
     if (!SUBSCRIPTION_PLANS[planId]) return;
     state.selectedPlanId = planId;
@@ -1849,7 +2034,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     if (payBtnLabel) {
-      payBtnLabel.textContent = (state.lang === "en") ? plan.labelEn : plan.labelFr;
+      payBtnLabel.textContent = tStr(plan.btnKey);
     }
   }
 
@@ -1864,9 +2049,8 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function openReceiverModal() {
-    // Si déjà VIP, pas besoin d'ouvrir le paywall
     if (state.subscription && state.subscription.planId === "plan_vip") {
-      showToast("Votre Pass VIP Prestige à Vie est actif en illimité 👑");
+      showToast(`👑 ${tStr("vipAlreadyActiveToast")}`);
       return;
     }
     selectSubscriptionPlan(state.selectedPlanId || "plan_1y");
@@ -1877,9 +2061,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (receiverModal) receiverModal.classList.remove("active");
   }
 
-  // Mettre à jour l'affichage de l'état de l'abonnement
   function updateReceiverLicenseUI() {
-    const t = TRANSLATIONS[state.lang] || TRANSLATIONS.fr;
     const active = isSubscriptionActive();
     const remainingDays = getSubscriptionRemainingDays();
 
@@ -1887,10 +2069,10 @@ document.addEventListener("DOMContentLoaded", () => {
       if (active) {
         headerReceiverBadge.style.display = "inline-flex";
         if (remainingDays === Infinity) {
-          headerReceiverBadge.innerHTML = `<span>👑</span> <span>VIP à Vie</span>`;
+          headerReceiverBadge.innerHTML = `<span>👑</span> <span>${escapeHtml(tStr("vipLifetimeBadge"))}</span>`;
           headerReceiverBadge.style.borderColor = "var(--pi-gold)";
         } else {
-          headerReceiverBadge.innerHTML = `<span>⚡</span> <span>Pass : ${remainingDays}j</span>`;
+          headerReceiverBadge.innerHTML = `<span>⚡</span> <span>${escapeHtml(tStr("passDaysShort", { days: remainingDays }))}</span>`;
           headerReceiverBadge.style.borderColor = "var(--live-green)";
         }
       } else {
@@ -1901,12 +2083,12 @@ document.addEventListener("DOMContentLoaded", () => {
     if (receiverSettingStatusText) {
       if (active) {
         if (remainingDays === Infinity) {
-          receiverSettingStatusText.textContent = "👑 Pass VIP Prestige à Vie (Actif)";
+          receiverSettingStatusText.textContent = `👑 ${tStr("vipActiveSetting")}`;
         } else {
-          receiverSettingStatusText.textContent = `✅ Pass Actif (${remainingDays} jours restants)`;
+          receiverSettingStatusText.textContent = `✅ ${tStr("passActiveSetting", { days: remainingDays })}`;
         }
       } else {
-        receiverSettingStatusText.textContent = t.receiverActivateBtn || "Choisir un abonnement";
+        receiverSettingStatusText.textContent = tStr("receiverActivateBtn");
       }
     }
 
@@ -1915,11 +2097,12 @@ document.addEventListener("DOMContentLoaded", () => {
       trialCountdownBadge.style.color = "var(--live-green)";
       trialCountdownBadge.style.borderColor = "var(--live-green)";
       trialCountdownBadge.style.background = "rgba(0, 230, 118, 0.15)";
-      trialCountdownBadge.textContent = remainingDays === Infinity ? "👑 VIP à Vie" : `📻 Débloqué (${remainingDays}j)`;
+      trialCountdownBadge.textContent = remainingDays === Infinity
+        ? `👑 ${tStr("vipLifetimeBadge")}`
+        : `📻 ${tStr("unlockedDaysShort", { days: remainingDays })}`;
     }
   }
 
-  // Finalisation du déblocage avec calcul de la durée d'abonnement
   function completeReceiverActivation(txid, planId) {
     const chosenPlan = SUBSCRIPTION_PLANS[planId || state.selectedPlanId] || SUBSCRIPTION_PLANS.plan_1y;
     const now = Date.now();
@@ -1932,9 +2115,10 @@ document.addEventListener("DOMContentLoaded", () => {
       expiresAt = currentExpiry + (chosenPlan.durationDays * 24 * 60 * 60 * 1000);
     }
 
+    const planDisplayName = state.lang === "fr" ? chosenPlan.nameFr : chosenPlan.nameEn;
     const subData = {
       planId: chosenPlan.id,
-      planName: chosenPlan.name,
+      planName: planDisplayName,
       pricePi: chosenPlan.pricePi,
       txid: txid,
       activatedAt: now,
@@ -1943,10 +2127,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
     state.subscription = subData;
     state.isReceiverActivated = true;
-    localStorage.setItem("piradio_subscription", JSON.stringify(subData));
-    localStorage.setItem("piradio_receiver_activated", "true");
+    localStorage.setItem("radiora_subscription", JSON.stringify(subData));
+    localStorage.setItem("radiora_receiver_activated", "true");
     if (txid) {
-      localStorage.setItem("piradio_receiver_txid", txid);
+      localStorage.setItem("radiora_receiver_txid", txid);
     }
 
     stopTrialCountdown();
@@ -1955,8 +2139,8 @@ document.addEventListener("DOMContentLoaded", () => {
     renderStations();
 
     const successMsg = chosenPlan.durationDays === 0
-      ? "👑 Félicitations ! Votre Pass VIP Prestige à Vie est activé !"
-      : `📻 Félicitations ! Votre ${chosenPlan.name} est activé pour ${chosenPlan.durationDays} jours !`;
+      ? `👑 ${tStr("passActivatedVip")}`
+      : `📻 ${tStr("passActivatedDays", { plan: planDisplayName, days: chosenPlan.durationDays })}`;
     showToast(successMsg);
 
     if (state.currentStation && !state.isPlaying) {
@@ -1964,47 +2148,25 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  // Traitement officiel du paiement Pi Network SDK multi-formules via Pi Wallet
   function handleReceiverPayment() {
     const chosenPlan = SUBSCRIPTION_PLANS[state.selectedPlanId || "plan_1y"];
-    const t = TRANSLATIONS[state.lang] || TRANSLATIONS.fr;
 
     if (state.subscription && state.subscription.planId === "plan_vip") {
-      showToast("Votre Pass VIP Prestige à Vie est déjà actif en illimité 👑");
+      showToast(`👑 ${tStr("vipAlreadyActiveToast")}`);
       closeReceiverModal();
       return;
     }
 
     if (!window.Pi) {
-      showToast("Veuillez ouvrir Pi Radio dans le Pi Browser pour payer avec votre Pi Wallet.", "error");
+      closeReceiverModal();
+      openAuthGateModal();
+      showToast(tStr("openInPiBrowserPay"), "error");
       return;
     }
 
-    // Si le pionnier n'est pas encore connecté avec son compte Pi, on déclenche l'authentification Pi officielle
-    if (!state.pioneerUser && window.Pi.authenticate) {
-      showToast("Connexion au compte Pi en cours...");
-      window.Pi.authenticate(["username", "payments"], function onIncompletePaymentFound(payment) {
-        console.log("[Pi Radio] Paiement incomplet trouvé :", payment);
-        if (payment && payment.identifier && payment.transaction && payment.transaction.txid) {
-          fetch("/api/complete", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ paymentId: payment.identifier, txid: payment.transaction.txid, planId: chosenPlan.id })
-          }).then(function() {
-            completeReceiverActivation(payment.transaction.txid, chosenPlan.id);
-          });
-        }
-      })
-      .then(function(auth) {
-        state.pioneerUser = auth.user;
-        localStorage.setItem("piradio_user", JSON.stringify(auth.user));
-        updateAuthUI();
-        executePiPayment(chosenPlan);
-      })
-      .catch(function(err) {
-        console.error("[Pi Radio] Erreur authentification Pi :", err);
-        showToast("Erreur de connexion Pi : " + (err.message || err), "error");
-      });
+    if (!state.pioneerUser) {
+      if (state.authInFlight) return;
+      handlePiLogin(() => executePiPayment(chosenPlan));
       return;
     }
 
@@ -2013,86 +2175,165 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function executePiPayment(plan) {
     if (!window.Pi || !window.Pi.createPayment) {
-      showToast("Pi SDK non disponible. Veuillez ouvrir dans le Pi Browser.", "error");
+      showToast(tStr("openInPiBrowserPay"), "error");
       return;
     }
 
     const currentPlan = plan || SUBSCRIPTION_PLANS[state.selectedPlanId || "plan_1y"];
-    showToast(`Ouverture de votre Pi Wallet (${currentPlan.pricePi} π)...`);
+    showToast(tStr("paymentOpeningWallet", { amount: currentPlan.pricePi }));
 
     try {
       window.Pi.createPayment({
         amount: currentPlan.pricePi,
         memo: currentPlan.memo,
         metadata: {
-          type: "piradio_subscription",
+          type: "radiora_subscription",
           plan_id: currentPlan.id,
-          plan_name: currentPlan.name,
+          plan_name: currentPlan.nameEn,
           amount_pi: currentPlan.pricePi,
           duration_days: currentPlan.durationDays,
-          app: "Pi Radio",
+          app: "Radiora",
           user_uid: state.pioneerUser ? state.pioneerUser.uid : "pioneer"
         }
       }, {
         onReadyForServerApproval: function(paymentId) {
-          console.log(`[Pi Radio Payment] Envoi approbation serveur pour : ${paymentId} (${currentPlan.name})`);
-          fetch("/api/approve", {
+          console.log(`[Radiora Payment] Approving (3x retry): ${paymentId}`);
+          fetchWithRetry("/api/pi/approve", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: getAuthHeaders(),
             body: JSON.stringify({ paymentId: paymentId, planId: currentPlan.id })
-          })
+          }, 3)
           .then(function(res) { return res.json(); })
           .then(function(data) {
-            console.log("[Pi Radio Payment] Réponse approbation serveur :", data);
             if (data && data.error) {
-              console.warn("[Pi Radio Payment] Avertissement approbation :", data.error);
+              console.warn("[Radiora Payment] Approval warning:", data.error);
             }
           })
           .catch(function(err) {
-            console.error("[Pi Radio Payment] Erreur réseau approbation :", err);
+            console.error("[Radiora Payment] Approval network error:", err);
           });
         },
         onReadyForServerCompletion: function(paymentId, txid) {
-          console.log(`[Pi Radio Payment] Transaction blockchain Pi validée : ${txid} (${currentPlan.name})`);
-          fetch("/api/complete", {
+          console.log(`[Radiora Payment] Completing (3x retry): ${paymentId}`);
+          fetchWithRetry("/api/pi/complete", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: getAuthHeaders(),
             body: JSON.stringify({ paymentId: paymentId, txid: txid, planId: currentPlan.id })
+          }, 3)
+          .then(function(res) {
+            if (!res.ok) throw new Error("Server completion failed");
+            return res.json();
           })
-          .then(function(res) { return res.json(); })
           .then(function(data) {
-            console.log("[Pi Radio Payment] Réponse finalisation serveur :", data);
             completeReceiverActivation(txid, currentPlan.id);
+            if (data && data.entitlement) {
+              syncServerEntitlement(data.entitlement);
+            }
+            fetchNotifications();
           })
           .catch(function(err) {
-            console.error("[Pi Radio Payment] Erreur réseau finalisation :", err);
-            completeReceiverActivation(txid, currentPlan.id);
+            console.error("[Radiora Payment] Completion verification error:", err);
+            showToast(tStr("paymentServerError"), "error");
           });
         },
         onCancel: function(paymentId) {
-          console.log("[Pi Radio Payment] Annulé par l'utilisateur :", paymentId);
-          showToast("Paiement annulé.");
+          console.log("[Radiora Payment] Cancelled by user:", paymentId);
+          showToast(tStr("paymentCancelled"));
         },
-        onError: function(error, payment) {
-          console.error("[Pi Radio Payment] Erreur Pi SDK :", error);
-          showToast("Erreur Pi Network : " + (error ? (error.message || JSON.stringify(error)) : "Transaction non aboutie"), "error");
+        onError: function(error) {
+          console.error("[Radiora Payment] Pi SDK error:", error);
+          showToast(`${tStr("paymentErrorPrefix")} ${error ? (error.message || "Transaction failed") : "Transaction failed"}`, "error");
         }
       });
     } catch (err) {
-      console.error("[Pi Radio Payment] Exception createPayment :", err);
-      showToast("Erreur Pi : " + (err.message || err), "error");
+      console.error("[Radiora Payment] createPayment exception:", err);
+      showToast(`${tStr("paymentErrorPrefix")} ${err.message || err}`, "error");
     }
   }
 
+  function syncServerEntitlement(ent) {
+    if (!ent || !ent.active) return;
+    const plan = SUBSCRIPTION_PLANS[ent.planId] || SUBSCRIPTION_PLANS.plan_1y;
+    const subData = {
+      planId: plan.id,
+      planName: state.lang === "fr" ? plan.nameFr : plan.nameEn,
+      pricePi: plan.pricePi,
+      txid: ent.txid || localStorage.getItem("radiora_receiver_txid") || "verified",
+      activatedAt: Date.now(),
+      expiresAt: ent.isLifetime ? null : ent.expiresAt
+    };
+    state.subscription = subData;
+    state.isReceiverActivated = true;
+    localStorage.setItem("radiora_subscription", JSON.stringify(subData));
+    localStorage.setItem("radiora_receiver_activated", "true");
+    if (subData.txid) localStorage.setItem("radiora_receiver_txid", subData.txid);
+    updateReceiverLicenseUI();
+  }
+
   // ============================================================
-  // 4. MOTEUR AUDIO DOUBLE-FLUX & WATCHDOG ANTI-COUPURE
+  // 4. DUAL-STREAM AUDIO ENGINE & SERVER-VERIFIED STREAM ACCESS
   // ============================================================
-  function startPlayback(station, useFallback = false) {
-    // Axe Pi Network : Accès aux radios réservé aux Pionniers connectés
+  async function startPlayback(station, useFallback = false) {
     if (!state.pioneerUser) {
       state.pendingStationToPlay = station;
       openAuthGateModal();
       return;
+    }
+
+    let resolvedStreamUrl = useFallback && station.fallbackUrl ? station.fallbackUrl : station.streamUrl;
+
+    // Server-side verification for premium locked stations (or when public payload omits streamUrl)
+    if (station.locked || !resolvedStreamUrl || station.id.startsWith("rb_")) {
+      if (!state.sessionToken && isStationLocked(station) && getStationRemainingSeconds(station.id) <= 0) {
+        handleTrialExpiration(station);
+        return;
+      }
+
+      if (state.sessionToken) {
+        playerStationTitle.textContent = station.name;
+        playerStatusText.textContent = tStr("verifyingStream");
+        playerStatusIndicator.className = "player-status-indicator buffering";
+
+        try {
+          const accessRes = await fetchWithRetry("/api/stream-access", {
+            method: "POST",
+            headers: getAuthHeaders(),
+            body: JSON.stringify({
+              stationId: station.id,
+              action: "resolve",
+              externalStreamUrl: station.streamUrl || ""
+            })
+          }, 2);
+
+          const accessData = await accessRes.json();
+          if (!accessRes.ok || !accessData.allowed) {
+            if (accessData && accessData.code === "PASS_REQUIRED") {
+              state.stationTrials[station.id] = 0;
+              localStorage.setItem("radiora_station_trials", JSON.stringify(state.stationTrials));
+              handleTrialExpiration(station);
+              return;
+            }
+            if (accessRes.status === 401) {
+              state.pendingStationToPlay = station;
+              openAuthGateModal();
+              return;
+            }
+          } else {
+            if (accessData.entitlement && accessData.entitlement.active) {
+              syncServerEntitlement(accessData.entitlement);
+            }
+            if (typeof accessData.remainingSeconds === "number") {
+              state.stationTrials[station.id] = accessData.remainingSeconds;
+              localStorage.setItem("radiora_station_trials", JSON.stringify(state.stationTrials));
+            }
+            station.streamUrl = accessData.streamUrl || station.streamUrl;
+            station.fallbackUrl = accessData.fallbackUrl || station.fallbackUrl || station.streamUrl;
+            resolvedStreamUrl = useFallback && station.fallbackUrl ? station.fallbackUrl : station.streamUrl;
+          }
+        } catch (err) {
+          console.warn("[Radiora] Stream access check warning:", err.message);
+        }
+      }
     }
 
     if (isStationLocked(station)) {
@@ -2107,12 +2348,18 @@ document.addEventListener("DOMContentLoaded", () => {
       if (trialCountdownBadge) trialCountdownBadge.style.display = "none";
     }
 
+    if (!resolvedStreamUrl) {
+      showToast(tStr("streamDeniedPass"), "error");
+      openReceiverModal();
+      return;
+    }
+
     state.currentStation = station;
     state.isFallback = useFallback;
     state.isPlaying = true;
     state.retryCount = 0;
 
-    const streamToLoad = useFallback && station.fallbackUrl ? station.fallbackUrl : station.streamUrl;
+    const streamToLoad = resolvedStreamUrl;
     const fallbackLogo = getRegionalFallbackBadge(station);
     const resolvedLogo = resolveStationLogo(station);
 
@@ -2318,22 +2565,95 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // ============================================================
-  // 6. AUTHENTIFICATION & SESSION PI NETWORK
+  // 6. PI AUTH (authInFlight + SPINNER + AVATAR + pi:// LINK + NOTIF BELL)
   // ============================================================
+  function getUserInitials(username) {
+    const clean = String(username || "PI").replace(/^@/, "").trim();
+    if (!clean) return "PI";
+    const parts = clean.split(/[\s._-]+/).filter(Boolean);
+    if (parts.length >= 2) {
+      return (parts[0][0] + parts[1][0]).toUpperCase();
+    }
+    return clean.slice(0, 2).toUpperCase();
+  }
+
+  function renderAvatarInto(container, user) {
+    if (!container || !user) return;
+    if (user.avatarDataUrl && typeof user.avatarDataUrl === "string" && user.avatarDataUrl.startsWith("data:image/")) {
+      container.innerHTML = `<img src="${user.avatarDataUrl}" alt="${escapeHtml(user.username || 'Pioneer')}" />`;
+    } else {
+      container.textContent = getUserInitials(user.username);
+    }
+  }
+
+  function isInsidePiBrowser() {
+    return /PiBrowser/i.test(navigator.userAgent || "") ||
+      window.location.hostname.endsWith(".pinet.com") ||
+      window.location.hostname.includes("sandbox.minepi.com");
+  }
+
+  function updatePiBrowserDeepLink() {
+    const sub = (state.pinetSubdomain || "radiora").replace(/[^a-z0-9-]/gi, "") || "radiora";
+    const piDeepLink = `pi://${sub}.pinet.com`;
+    if (openPiBrowserLink) {
+      openPiBrowserLink.href = piDeepLink;
+    }
+    const outsidePi = !isInsidePiBrowser();
+    if (openPiBrowserLink) openPiBrowserLink.style.display = outsidePi ? "flex" : "none";
+    if (openPiBrowserNote) openPiBrowserNote.style.display = outsidePi ? "block" : "none";
+  }
+
   function updateAuthUI() {
-    const t = TRANSLATIONS[state.lang] || TRANSLATIONS.fr;
     if (state.pioneerUser) {
       authBtn.className = "auth-btn connected";
+      if (authLiveDot) authLiveDot.style.display = "none";
+      if (authSpinner) authSpinner.style.display = "none";
+      if (authAvatar) {
+        authAvatar.style.display = "inline-flex";
+        renderAvatarInto(authAvatar, state.pioneerUser);
+      }
       authBtnText.textContent = `@${state.pioneerUser.username || "Pioneer"}`;
       disconnectBtn.style.display = "inline-flex";
+      if (notifBellWrapper) notifBellWrapper.style.display = "inline-flex";
     } else {
       authBtn.className = "auth-btn disconnected";
-      authBtnText.textContent = t.connectPi || "Connexion Pi";
+      if (authLiveDot) authLiveDot.style.display = state.authInFlight ? "none" : "inline-block";
+      if (authSpinner) authSpinner.style.display = state.authInFlight ? "inline-block" : "none";
+      if (authAvatar) authAvatar.style.display = "none";
+      authBtnText.textContent = state.authInFlight ? tStr("connectingPi") : tStr("connectPi");
       disconnectBtn.style.display = "none";
+      if (notifBellWrapper) notifBellWrapper.style.display = "none";
+      if (notifDropdown) notifDropdown.classList.remove("open");
+    }
+    updatePiBrowserDeepLink();
+  }
+
+  function setAuthLoadingState(isLoading) {
+    state.authInFlight = isLoading;
+    if (authBtn) {
+      authBtn.classList.toggle("loading", isLoading);
+      authBtn.disabled = isLoading;
+    }
+    if (authLiveDot) authLiveDot.style.display = isLoading ? "none" : (state.pioneerUser ? "none" : "inline-block");
+    if (authSpinner) authSpinner.style.display = isLoading ? "inline-block" : "none";
+    if (authBtnText && isLoading) authBtnText.textContent = tStr("connectingPi");
+
+    if (authGateConnectBtn) {
+      authGateConnectBtn.classList.toggle("loading", isLoading);
+      authGateConnectBtn.disabled = isLoading;
+    }
+    if (authGateSpinner) authGateSpinner.style.display = isLoading ? "inline-block" : "none";
+    if (authGateIcon) authGateIcon.style.display = isLoading ? "none" : "inline";
+    if (authGateBtnLabel) {
+      authGateBtnLabel.textContent = isLoading ? tStr("connectingPi") : tStr("authGateBtn");
+    }
+    if (!isLoading) {
+      updateAuthUI();
     }
   }
 
   function openAuthGateModal() {
+    updatePiBrowserDeepLink();
     if (authGateModal) authGateModal.style.display = "flex";
   }
 
@@ -2341,90 +2661,272 @@ document.addEventListener("DOMContentLoaded", () => {
     if (authGateModal) authGateModal.style.display = "none";
   }
 
-  function handlePiLogin() {
-    if (state.pioneerUser) {
-      showToast(`Pionnier connecté : @${state.pioneerUser.username || "Pioneer"}`);
-      return;
+  function openProfileModal() {
+    if (!state.pioneerUser || !profileModal) return;
+    if (profileUsernameDisplay) {
+      profileUsernameDisplay.textContent = `@${state.pioneerUser.username || "Pioneer"}`;
     }
-
-    authBtn.classList.add("loading");
-    authBtnText.textContent = "Connexion...";
-    if (authGateConnectBtn) {
-      authGateConnectBtn.classList.add("loading");
-      authGateConnectBtn.innerHTML = `<span>⏳</span> <span>Connexion en cours...</span>`;
+    renderAvatarInto(profileAvatarPreview, state.pioneerUser);
+    if (removeAvatarBtn) {
+      removeAvatarBtn.style.display = state.pioneerUser.avatarDataUrl ? "flex" : "none";
     }
+    profileModal.style.display = "flex";
+  }
 
-    function resetAuthButtons() {
-      authBtn.classList.remove("loading");
-      if (authGateConnectBtn) {
-        authGateConnectBtn.classList.remove("loading");
-        const t = TRANSLATIONS[state.lang] || TRANSLATIONS.fr;
-        authGateConnectBtn.innerHTML = `<span>⚡</span> <span data-i18n="authGateBtn">${t.authGateBtn || "Se connecter avec Pi Network"}</span>`;
+  function closeProfileModal() {
+    if (profileModal) profileModal.style.display = "none";
+  }
+
+  async function saveProfileAvatar(avatarDataUrl) {
+    if (!state.pioneerUser) return;
+    try {
+      if (state.sessionToken) {
+        const res = await fetchWithRetry("/api/profile", {
+          method: "POST",
+          headers: getAuthHeaders(),
+          body: JSON.stringify({ avatarDataUrl })
+        }, 2);
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error || "Upload failed");
+        }
       }
+      state.pioneerUser.avatarDataUrl = avatarDataUrl;
+      localStorage.setItem("radiora_user", JSON.stringify(state.pioneerUser));
       updateAuthUI();
-    }
-
-    const isPiBrowser = Boolean(window.Pi || /PiBrowser/i.test(navigator.userAgent));
-
-    if (window.Pi && window.Pi.authenticate) {
-      // Dans le Pi Browser : appel officiel du Pi SDK pour Developer Portal
-      try {
-        let authTimedOut = false;
-        const timer = setTimeout(() => {
-          authTimedOut = true;
-          resetAuthButtons();
-          showToast("Délai de connexion Pi dépassé. Veuillez réessayer.", "error");
-        }, 12000);
-
-        window.Pi.authenticate(["username", "payments"], function onIncompletePaymentFound(payment) {
-          console.log("[Pi Radio] Paiement incomplet trouvé :", payment);
-          if (payment && payment.identifier && payment.transaction && payment.transaction.txid) {
-            fetch("/api/complete", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ paymentId: payment.identifier, txid: payment.transaction.txid })
-            }).then(function() {
-              completeReceiverActivation(payment.transaction.txid);
-            });
-          }
-        })
-          .then(auth => {
-            if (authTimedOut) return;
-            clearTimeout(timer);
-            state.pioneerUser = auth.user;
-            localStorage.setItem("piradio_user", JSON.stringify(auth.user));
-            resetAuthButtons();
-            closeAuthGateModal();
-            showToast(`Bienvenue @${auth.user.username} !`);
-            if (state.pendingStationToPlay) {
-              const st = state.pendingStationToPlay;
-              state.pendingStationToPlay = null;
-              startPlayback(st, false);
-            }
-          })
-          .catch(err => {
-            if (authTimedOut) return;
-            clearTimeout(timer);
-            console.warn("[Pi Radio] Erreur Pi.authenticate :", err);
-            showToast("Erreur de connexion Pi Network : " + (err.message || err), "error");
-            resetAuthButtons();
-          });
-      } catch (e) {
-        console.warn("[Pi Radio] Exception authenticate :", e);
-        showToast("Erreur Pi : " + (e.message || e), "error");
-        resetAuthButtons();
+      renderAvatarInto(profileAvatarPreview, state.pioneerUser);
+      if (removeAvatarBtn) {
+        removeAvatarBtn.style.display = avatarDataUrl ? "flex" : "none";
       }
-    } else {
-      // Hors Pi Browser
-      resetAuthButtons();
-      showToast("Veuillez ouvrir Pi Radio dans le Pi Browser pour vous connecter avec votre compte Pi.", "error");
+      showToast(avatarDataUrl ? tStr("profileSaved") : tStr("profileRemoved"));
+    } catch (err) {
+      console.warn("[Radiora Profile] Avatar update error:", err.message);
+      showToast(tStr("profileUploadError"), "error");
     }
   }
 
-  authBtn.addEventListener("click", handlePiLogin);
+  function resizeImageToAvatarDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      if (!file || !/^image\/(png|jpeg|webp)$/i.test(file.type)) {
+        reject(new Error("Unsupported image type"));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Failed to read file"));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("Invalid image"));
+        img.onload = () => {
+          const size = 160;
+          const canvas = document.createElement("canvas");
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext("2d");
+          const minDim = Math.min(img.width, img.height);
+          const sx = (img.width - minDim) / 2;
+          const sy = (img.height - minDim) / 2;
+          ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, size, size);
+          resolve(canvas.toDataURL("image/jpeg", 0.85));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  // Personal Notification Bell (strictly isolated per pioneer_uid)
+  async function fetchNotifications() {
+    if (!state.pioneerUser || !state.sessionToken) return;
+    try {
+      const res = await fetch("/api/notifications", {
+        method: "GET",
+        headers: getAuthHeaders()
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      state.notifications = Array.isArray(data.notifications) ? data.notifications : [];
+      state.unreadNotifications = Number(data.unreadCount || 0);
+      renderNotificationsUI();
+    } catch {
+      // Non-blocking
+    }
+  }
+
+  function renderNotificationsUI() {
+    if (notifBadge) {
+      if (state.unreadNotifications > 0) {
+        notifBadge.style.display = "inline-flex";
+        notifBadge.textContent = state.unreadNotifications > 9 ? "9+" : String(state.unreadNotifications);
+      } else {
+        notifBadge.style.display = "none";
+      }
+    }
+
+    if (!notifList) return;
+    if (!state.notifications.length) {
+      notifList.innerHTML = `<div class="notif-empty">${escapeHtml(tStr("notifEmpty"))}</div>`;
+      return;
+    }
+
+    notifList.innerHTML = state.notifications.map((n) => {
+      const timeStr = n.created_at ? new Date(n.created_at).toLocaleString(state.lang === "fr" ? "fr-FR" : "en-US", {
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit"
+      }) : "";
+      return `
+        <div class="notif-item ${n.read_at ? "" : "unread"}">
+          <div class="notif-item-title">${escapeHtml(n.title)}</div>
+          <div class="notif-item-body">${escapeHtml(n.body)}</div>
+          ${timeStr ? `<div class="notif-item-time">${escapeHtml(timeStr)}</div>` : ""}
+        </div>
+      `;
+    }).join("");
+  }
+
+  async function markAllNotificationsRead() {
+    if (!state.sessionToken) return;
+    try {
+      await fetch("/api/notifications", {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ action: "mark_read" })
+      });
+      const nowIso = new Date().toISOString();
+      state.notifications = state.notifications.map((n) => ({ ...n, read_at: n.read_at || nowIso }));
+      state.unreadNotifications = 0;
+      renderNotificationsUI();
+      showToast(tStr("notifAllReadToast"));
+    } catch {
+      // Ignore
+    }
+  }
+
+  async function authenticateWithPiSdk() {
+    const onIncompletePaymentFound = function(payment) {
+      console.log("[Radiora] Incomplete payment found:", payment && payment.identifier);
+      if (payment && payment.identifier && payment.transaction && payment.transaction.txid) {
+        fetchWithRetry("/api/pi/complete", {
+          method: "POST",
+          headers: getAuthHeaders(),
+          body: JSON.stringify({ paymentId: payment.identifier, txid: payment.transaction.txid })
+        }, 3).then(function(res) {
+          if (res.ok) completeReceiverActivation(payment.transaction.txid);
+        }).catch(function(err) {
+          console.error("[Radiora] Incomplete payment recovery error:", err);
+        });
+      }
+    };
+
+    try {
+      return await window.Pi.authenticate(["username", "payments", "in_app_notifications"], onIncompletePaymentFound);
+    } catch (scopeErr) {
+      // Fallback if environment does not support in_app_notifications scope yet
+      if (scopeErr && /scope/i.test(String(scopeErr.message || scopeErr))) {
+        return await window.Pi.authenticate(["username", "payments"], onIncompletePaymentFound);
+      }
+      throw scopeErr;
+    }
+  }
+
+  async function handlePiLogin(onSuccessCallback) {
+    if (state.pioneerUser) {
+      openProfileModal();
+      return;
+    }
+
+    // Strict anti-double-click lock
+    if (state.authInFlight) return;
+
+    if (!window.Pi || !window.Pi.authenticate || !isInsidePiBrowser()) {
+      openAuthGateModal();
+      if (!window.Pi || !window.Pi.authenticate) {
+        showToast(tStr("openInPiBrowserAuth"), "error");
+        return;
+      }
+    }
+
+    setAuthLoadingState(true);
+
+    let authTimedOut = false;
+    const timer = setTimeout(() => {
+      authTimedOut = true;
+      setAuthLoadingState(false);
+      showToast(tStr("authTimeout"), "error");
+    }, 15000);
+
+    try {
+      const auth = await authenticateWithPiSdk();
+      if (authTimedOut) return;
+      clearTimeout(timer);
+
+      let resolvedUser = {
+        uid: auth.user.uid,
+        username: auth.user.username,
+        avatarDataUrl: null
+      };
+
+      // Verify accessToken server-side & fetch entitlements, avatar, and isolated notifications
+      if (auth.accessToken) {
+        try {
+          const verifyRes = await fetchWithRetry("/api/pi/auth", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ accessToken: auth.accessToken, lang: state.lang })
+          }, 3);
+          if (verifyRes.ok) {
+            const serverData = await verifyRes.json();
+            if (serverData.sessionToken) {
+              state.sessionToken = serverData.sessionToken;
+              localStorage.setItem("radiora_session_token", serverData.sessionToken);
+            }
+            if (serverData.user) {
+              resolvedUser = { ...resolvedUser, ...serverData.user };
+            }
+            if (serverData.entitlement && serverData.entitlement.active) {
+              syncServerEntitlement(serverData.entitlement);
+            }
+            if (serverData.trials && typeof serverData.trials === "object") {
+              state.stationTrials = { ...state.stationTrials, ...serverData.trials };
+              localStorage.setItem("radiora_station_trials", JSON.stringify(state.stationTrials));
+            }
+            if (typeof serverData.unreadNotifications === "number") {
+              state.unreadNotifications = serverData.unreadNotifications;
+            }
+          }
+        } catch (verifyErr) {
+          console.warn("[Radiora] Backend auth sync note:", verifyErr.message);
+        }
+      }
+
+      state.pioneerUser = resolvedUser;
+      localStorage.setItem("radiora_user", JSON.stringify(resolvedUser));
+      setAuthLoadingState(false);
+      closeAuthGateModal();
+      showToast(tStr("welcomePioneer", { username: resolvedUser.username }));
+      fetchNotifications();
+
+      if (typeof onSuccessCallback === "function") {
+        onSuccessCallback();
+      } else if (state.pendingStationToPlay) {
+        const st = state.pendingStationToPlay;
+        state.pendingStationToPlay = null;
+        startPlayback(st, false);
+      }
+    } catch (err) {
+      if (authTimedOut) return;
+      clearTimeout(timer);
+      console.warn("[Radiora] Pi.authenticate error:", err);
+      showToast(`${tStr("authError")} ${err && err.message ? err.message : err}`, "error");
+      setAuthLoadingState(false);
+    }
+  }
+
+  authBtn.addEventListener("click", () => handlePiLogin());
 
   if (authGateConnectBtn) {
-    authGateConnectBtn.addEventListener("click", handlePiLogin);
+    authGateConnectBtn.addEventListener("click", () => handlePiLogin());
   }
   if (closeAuthGateBtn) {
     closeAuthGateBtn.addEventListener("click", closeAuthGateModal);
@@ -2435,9 +2937,61 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
+  // Profile & Avatar Upload Modal Listeners
+  if (uploadAvatarBtn && avatarFileInput) {
+    uploadAvatarBtn.addEventListener("click", () => avatarFileInput.click());
+    avatarFileInput.addEventListener("change", async (e) => {
+      const file = e.target.files && e.target.files[0];
+      avatarFileInput.value = "";
+      if (!file) return;
+      try {
+        const dataUrl = await resizeImageToAvatarDataUrl(file);
+        await saveProfileAvatar(dataUrl);
+      } catch {
+        showToast(tStr("profileUploadError"), "error");
+      }
+    });
+  }
+  if (removeAvatarBtn) {
+    removeAvatarBtn.addEventListener("click", () => saveProfileAvatar(null));
+  }
+  if (closeProfileModalBtn) {
+    closeProfileModalBtn.addEventListener("click", closeProfileModal);
+  }
+  if (profileModal) {
+    profileModal.addEventListener("click", (e) => {
+      if (e.target === profileModal) closeProfileModal();
+    });
+  }
+
+  // Personal Notification Bell Listeners
+  if (notifBellBtn && notifDropdown) {
+    notifBellBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = !notifDropdown.classList.contains("open");
+      notifDropdown.classList.toggle("open", willOpen);
+      if (willOpen) {
+        renderNotificationsUI();
+        fetchNotifications();
+      }
+    });
+    document.addEventListener("click", (e) => {
+      if (notifBellWrapper && !notifBellWrapper.contains(e.target)) {
+        notifDropdown.classList.remove("open");
+      }
+    });
+  }
+  if (notifMarkAllReadBtn) {
+    notifMarkAllReadBtn.addEventListener("click", markAllNotificationsRead);
+  }
+
   disconnectBtn.addEventListener("click", () => {
     state.pioneerUser = null;
-    localStorage.removeItem("piradio_user");
+    state.sessionToken = null;
+    state.notifications = [];
+    state.unreadNotifications = 0;
+    localStorage.removeItem("radiora_user");
+    localStorage.removeItem("radiora_session_token");
     if (state.isPlaying) {
       state.audio.pause();
       state.isPlaying = false;
@@ -2447,10 +3001,11 @@ document.addEventListener("DOMContentLoaded", () => {
       renderStations();
     }
     updateAuthUI();
-    showToast("Session déconnectée.");
+    renderNotificationsUI();
+    showToast(tStr("signedOutToast"));
   });
 
-  // Modale Licence Poste Pi Radio (Étape 2 & 3)
+  // Radiora Access Passes Modal Listeners
   if (activateReceiverBtn) {
     activateReceiverBtn.addEventListener("click", handleReceiverPayment);
   }
@@ -2479,23 +3034,23 @@ document.addEventListener("DOMContentLoaded", () => {
     nextStationBtn.addEventListener("click", () => playAdjacentStation(1));
   }
 
-  // Boost sonore (+50%) (Axe 3)
+  // Volume Boost (+50%)
   if (volumeBoostBtn) {
     volumeBoostBtn.addEventListener("click", () => {
       state.isBoosted = !state.isBoosted;
       applyVolumeSettings();
-      showToast(state.isBoosted ? "⚡ Boost sonore actif (+50%) !" : "Volume standard rétabli");
+      showToast(state.isBoosted ? `⚡ ${tStr("boostOn")}` : tStr("boostOff"));
     });
   }
 
-  // Normalisation du son dans les paramètres (Axe 3)
+  // Audio Normalization setting
   if (normalizerToggle) {
     normalizerToggle.checked = state.isNormalizerOn;
     normalizerToggle.addEventListener("change", (e) => {
       state.isNormalizerOn = e.target.checked;
-      localStorage.setItem("piradio_normalizer", state.isNormalizerOn);
+      localStorage.setItem("radiora_normalizer", state.isNormalizerOn);
       applyVolumeSettings();
-      showToast(state.isNormalizerOn ? "🔊 Normalisation sonore activée" : "Normalisation désactivée");
+      showToast(state.isNormalizerOn ? `🔊 ${tStr("normalizerEnabledToast")}` : tStr("normalizerDisabledToast"));
     });
   }
 
@@ -2516,8 +3071,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (searchApiStatus) {
       searchApiStatus.style.display = "flex";
-      const t = TRANSLATIONS[state.lang];
-      if (searchApiStatusText) searchApiStatusText.textContent = t.searchingGlobal || "🌐 Recherche mondiale en direct...";
+      if (searchApiStatusText) searchApiStatusText.textContent = `🌐 ${tStr("searchingGlobal")}`;
     }
 
     try {
@@ -2638,6 +3192,14 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
+  // Header FR | EN language toggle
+  langSwitchButtons.forEach(btn => {
+    btn.addEventListener("click", () => {
+      const targetLang = btn.getAttribute("data-lang-btn");
+      if (targetLang) applyLanguage(targetLang);
+    });
+  });
+
   if (langSelectSetting) {
     langSelectSetting.addEventListener("change", (e) => {
       applyLanguage(e.target.value);
@@ -2648,7 +3210,7 @@ document.addEventListener("DOMContentLoaded", () => {
     dataSaverToggle.checked = state.dataSaver;
     dataSaverToggle.addEventListener("change", (e) => {
       state.dataSaver = e.target.checked;
-      localStorage.setItem("piradio_datasaver", state.dataSaver);
+      localStorage.setItem("radiora_datasaver", state.dataSaver);
     });
   }
 
@@ -2668,44 +3230,34 @@ document.addEventListener("DOMContentLoaded", () => {
   // ============================================================
   let deferredInstallPrompt = null;
 
-  // Détection de l'événement PWA 'beforeinstallprompt'
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
     deferredInstallPrompt = e;
     if (pwaInstallBtn) pwaInstallBtn.style.display = "inline-flex";
-    console.log("[Pi Radio PWA] Invitation d'installation disponible.");
+    console.log("[Radiora PWA] Install prompt available.");
   });
 
-  // Détection quand l'application a été installée avec succès
   window.addEventListener("appinstalled", () => {
     deferredInstallPrompt = null;
     if (pwaInstallBtn) pwaInstallBtn.style.display = "none";
     if (pwaInstalledNotice) pwaInstalledNotice.style.display = "block";
-    const t = TRANSLATIONS[state.lang] || TRANSLATIONS.fr;
-    showToast(t.pwaAlreadyInstalled || "Application installée avec succès !");
-    console.log("[Pi Radio PWA] Application installée sur l'appareil !");
+    showToast(tStr("pwaAlreadyInstalled"));
+    console.log("[Radiora PWA] App installed.");
   });
 
-  // Déclenchement de l'installation au clic
   function triggerPwaInstall() {
     if (deferredInstallPrompt) {
       deferredInstallPrompt.prompt();
       deferredInstallPrompt.userChoice.then((choiceResult) => {
-        if (choiceResult.outcome === "accepted") {
-          console.log("[Pi Radio PWA] Le Pionnier a validé l'installation.");
-        } else {
-          console.log("[Pi Radio PWA] Installation différée.");
-        }
+        console.log("[Radiora PWA] Install choice:", choiceResult.outcome);
         deferredInstallPrompt = null;
       });
     } else {
-      // Détection iOS (Safari)
       const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
-      const t = TRANSLATIONS[state.lang] || TRANSLATIONS.fr;
       if (isIOS) {
-        alert(t.pwaIosGuide || "Sur iPhone / iPad : Appuyez sur Partager dans Safari, puis 'Sur l'écran d'accueil' ➕.");
+        alert(tStr("pwaIosGuide"));
       } else {
-        showToast(t.pwaAlreadyInstalled || "L'application est déjà prête ou installée sur votre écran d'accueil !");
+        showToast(tStr("pwaAlreadyInstalled"));
       }
     }
   }
@@ -2714,15 +3266,14 @@ document.addEventListener("DOMContentLoaded", () => {
     pwaInstallBtn.addEventListener("click", triggerPwaInstall);
   }
 
-  // Enregistrement du Service Worker pour le cache et le mode hors-ligne
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
       navigator.serviceWorker.register("./sw.js")
         .then((reg) => {
-          console.log("[Pi Radio SW] Service Worker actif (Axe 4) :", reg.scope);
+          console.log("[Radiora SW] Service Worker active:", reg.scope);
         })
         .catch((err) => {
-          console.warn("[Pi Radio SW] Enregistrement SW non supporté ou erreur :", err);
+          console.warn("[Radiora SW] Service Worker registration skipped/error:", err);
         });
     });
   }
@@ -2730,7 +3281,7 @@ document.addEventListener("DOMContentLoaded", () => {
   if (loadMoreBtn) {
     loadMoreBtn.addEventListener("click", async () => {
       loadMoreBtn.disabled = true;
-      loadMoreBtn.textContent = "Recherche en direct...";
+      loadMoreBtn.textContent = tStr("loadingMore");
       try {
         const results = await searchRadioBrowserAPI(state.searchQuery || "news", "", 24);
         if (results && results.length > 0) {
@@ -2739,14 +3290,14 @@ document.addEventListener("DOMContentLoaded", () => {
           const fresh = combined.filter(s => !existingMap.has(s.id));
           if (fresh.length > 0) {
             state.apiStations = [...state.apiStations, ...fresh];
-            populateCountryDropdown(); // Mettre à jour les pays avec les nouvelles stations
+            populateCountryDropdown();
           }
         }
       } catch (err) {
-        console.warn("Erreur API:", err);
+        console.warn("[Radiora] API search error:", err);
       } finally {
         loadMoreBtn.disabled = false;
-        loadMoreBtn.textContent = TRANSLATIONS[state.lang].loadMore;
+        loadMoreBtn.textContent = tStr("loadMore");
         renderStations();
       }
     });
@@ -2765,7 +3316,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // ============================================================
-  // GESTION DU FORUM "ANTENNE & DÉBATS" (ÉTAPE 1 : STRUCTURE & DESIGN)
+  // ON-AIR & DEBATES FORUM (ZERO FAKE MESSAGES / ZERO SIMULATION)
   // ============================================================
   let lastLiveChatPostTime = 0;
 
@@ -2779,112 +3330,88 @@ document.addEventListener("DOMContentLoaded", () => {
       .replace(/'/g, "&#039;");
   }
 
-  const DEFAULT_COMMUNITY_MESSAGES = [
-    {
-      id: "msg_1",
-      user: "@Kwame_Pioneer",
-      flag: "🇧🇯",
-      country: "Bénin",
-      station: "ORTB Bénin (98.2 FM)",
-      time: "21:18",
-      text: "Très belle émission économique ce soir sur ORTB ! La tokenisation et la monnaie numérique sont le futur pour nos PME en Afrique de l'Ouest.",
-      isSuperChat: false
-    },
-    {
-      id: "msg_2",
-      user: "@JeanLuc_Paris",
-      flag: "🇫🇷",
-      country: "France",
-      station: "RFI Monde (89.0 FM)",
-      time: "21:24",
-      text: "Depuis Paris, j'écoute le débat sur la transition Web3. La diaspora africaine et mondiale soutient massivement l'utilité réelle de Pi !",
-      isSuperChat: false
-    },
-    {
-      id: "msg_3",
-      user: "@Nguyen_Minh",
-      flag: "🇻🇳",
-      country: "Vietnam",
-      station: "VOV1 Thời Sự Hà Nội (100.0 FM)",
-      time: "21:29",
-      text: "Chào các Pioneer trên toàn cầu! Tin tức kinh tế tối nay rất tích cực. Pi Radio giúp chúng tôi kết nối xuyên biên giới. 0.00010 Pi gửi tặng cộng đồng!",
-      isSuperChat: true,
-      amount: "0.00010 π"
-    },
-    {
-      id: "msg_4",
-      user: "@Amina_Dakar",
-      flag: "🇸🇳",
-      country: "Sénégal",
-      station: "RTS Dakar (92.5 FM)",
-      time: "21:33",
-      text: "L'analyse des marchés et du commerce transfrontalier en direct est passionnante. Bravo aux journalistes pour cette émission !",
-      isSuperChat: false
-    },
-    {
-      id: "msg_5",
-      user: "@Li_Wei",
-      flag: "🇨🇳",
-      country: "Chine",
-      station: "CNR-1 Voice of China (106.1 FM)",
-      time: "21:37",
-      text: "从中国向全球先锋问好！全球电台汇聚在Pi Radio，为去中心化生态开辟了最真实的落地场景。",
-      isSuperChat: false
-    },
-    {
-      id: "msg_6",
-      user: "@Rajesh_Mumbai",
-      flag: "🇮🇳",
-      country: "Inde",
-      station: "AIR Vividh Bharati (102.8 FM)",
-      time: "21:42",
-      text: "Listening to vivid debates on digital financial inclusion right from Mumbai. The global Pioneer network is truly unstoppable!",
-      isSuperChat: false
+  function formatLiveChatRow(row) {
+    const dt = row.created_at ? new Date(row.created_at) : new Date();
+    const hh = String(dt.getHours()).padStart(2, "0");
+    const mm = String(dt.getMinutes()).padStart(2, "0");
+    return {
+      id: row.id || `msg_${Date.now()}`,
+      user: row.username || row.user || "@Pioneer",
+      flag: row.flag || "🌍",
+      country: row.country || "Global",
+      station: row.station_name || row.station || "",
+      time: row.time || `${hh}:${mm}`,
+      text: row.body || row.text || "",
+      isSuperChat: Boolean(row.is_superchat || row.isSuperChat),
+      amount: row.amount_pi ? `${row.amount_pi} π` : (row.amount || "0.00010 π")
+    };
+  }
+
+  async function fetchLiveChatFromServer() {
+    try {
+      const res = await fetch("/api/livechat", { method: "GET" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && Array.isArray(data.messages)) {
+        state.livechatMessages = data.messages.map(formatLiveChatRow);
+        saveLiveChatMessages(state.livechatMessages);
+        if (state.activeTab === "livechat") {
+          renderLiveChatMessages();
+        }
+      }
+    } catch {
+      // Keep local cache silently
     }
-  ];
+  }
 
   function getLiveChatMessages() {
+    if (state.livechatMessages && state.livechatMessages.length > 0) {
+      return state.livechatMessages;
+    }
     try {
-      const stored = localStorage.getItem("piradio_livechat_messages");
+      const stored = localStorage.getItem("radiora_livechat_messages");
       if (stored) {
         const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed)) return parsed;
       }
     } catch (e) {
-      console.warn("Erreur lecture livechat messages:", e);
+      console.warn("[Radiora] Error reading livechat messages:", e);
     }
-    return DEFAULT_COMMUNITY_MESSAGES;
+    return [];
   }
 
   function saveLiveChatMessages(messages) {
     try {
-      localStorage.setItem("piradio_livechat_messages", JSON.stringify(messages));
+      localStorage.setItem("radiora_livechat_messages", JSON.stringify(messages));
     } catch (e) {
-      console.warn("Erreur sauvegarde livechat messages:", e);
+      console.warn("[Radiora] Error saving livechat messages:", e);
     }
   }
 
   function updateOnAirTicker(messages) {
-    if (!onairTickerContent) return;
-    const superchat = messages.slice().reverse().find(m => m.isSuperChat) || messages[0];
+    if (!onairTickerContent || !onairTickerBar) return;
+    const superchat = messages.slice().reverse().find(m => m.isSuperChat);
     if (superchat) {
+      onairTickerBar.style.display = "flex";
       onairTickerContent.innerHTML = `
         <span class="ticker-user">${escapeHtml(superchat.user)}</span>
-        <span class="ticker-text">« ${escapeHtml(superchat.text)} »</span>
-        ${superchat.isSuperChat ? `<span class="ticker-badge">${escapeHtml(superchat.amount || "0.00010 π")}</span>` : ""}
+        <span class="ticker-text">“${escapeHtml(superchat.text)}”</span>
+        <span class="ticker-badge">${escapeHtml(superchat.amount || "0.00010 π")}</span>
       `;
+    } else {
+      onairTickerBar.style.display = "none";
+      onairTickerContent.innerHTML = "";
     }
   }
 
   function updateLiveChatListeningStation() {
     if (!livechatStationName) return;
-    const t = TRANSLATIONS[state.lang] || TRANSLATIONS.fr;
     if (state.currentStation) {
-      const flag = state.currentStation.flag || "📻";
+      const flag = state.currentStation.code || "📻";
       const freq = state.currentStation.frequency ? ` (${state.currentStation.frequency})` : "";
       livechatStationName.textContent = `${flag} ${state.currentStation.name}${freq}`;
     } else {
-      livechatStationName.textContent = t.liveChatNoStation || "Aucune radio sélectionnée";
+      livechatStationName.textContent = tStr("liveChatNoStation");
     }
   }
 
@@ -2893,6 +3420,18 @@ document.addEventListener("DOMContentLoaded", () => {
     const messages = getLiveChatMessages();
     updateOnAirTicker(messages);
 
+    if (messages.length === 0) {
+      livechatFeed.innerHTML = `
+        <div class="livechat-empty-state">
+          <div class="empty-icon">💬</div>
+          <div class="empty-title">${escapeHtml(tStr("liveChatEmptyTitle"))}</div>
+          <div class="empty-desc">${escapeHtml(tStr("liveChatEmptyDesc"))}</div>
+        </div>
+      `;
+      return;
+    }
+
+    const dedicationLabel = tStr("liveChatOfficialDedication");
     livechatFeed.innerHTML = messages.map(msg => {
       const isSuperChat = !!msg.isSuperChat;
       return `
@@ -2902,7 +3441,7 @@ document.addEventListener("DOMContentLoaded", () => {
             <span class="chat-msg-flag">${escapeHtml(msg.flag || "🌍")}</span>
             <span class="chat-msg-user">${escapeHtml(msg.user)}</span>
             ${msg.station ? `<span class="chat-msg-station-badge">🎧 ${escapeHtml(msg.station)}</span>` : ""}
-            ${isSuperChat ? `<span class="superchat-badge-pill">⭐ DÉDICACE OFFICIELLE • ${escapeHtml(msg.amount || "0.00010 π")}</span>` : ""}
+            ${isSuperChat ? `<span class="superchat-badge-pill">⭐ ${escapeHtml(dedicationLabel)} • ${escapeHtml(msg.amount || "0.00010 π")}</span>` : ""}
           </div>
           <div class="chat-msg-text">${escapeHtml(msg.text)}</div>
         </div>
@@ -2912,7 +3451,6 @@ document.addEventListener("DOMContentLoaded", () => {
     livechatFeed.scrollTop = livechatFeed.scrollHeight;
   }
 
-  // Flèche de retour depuis le panneau Antenne & Débats
   if (backFromLivechatBtn) {
     backFromLivechatBtn.addEventListener("click", () => {
       state.activeTab = "home";
@@ -2924,16 +3462,14 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  // Compteur dynamique de caractères
   if (livechatInput && livechatCharCounter) {
     livechatInput.addEventListener("input", () => {
       livechatCharCounter.textContent = livechatInput.value.length;
     });
   }
 
-  // Envoi de message gratuit (avec filtre anti-spam 60s)
   if (sendFreeMessageBtn) {
-    sendFreeMessageBtn.addEventListener("click", () => {
+    sendFreeMessageBtn.addEventListener("click", async () => {
       if (!state.pioneerUser) {
         openAuthGateModal();
         return;
@@ -2942,38 +3478,68 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!livechatInput) return;
       const text = livechatInput.value.trim();
       if (!text) {
-        showToast("Veuillez saisir votre message pour participer aux débats.");
+        showToast(tStr("liveChatEnterMessage"));
         return;
       }
 
       const now = Date.now();
       const elapsed = Math.floor((now - lastLiveChatPostTime) / 1000);
       if (lastLiveChatPostTime > 0 && elapsed < 60) {
-        showToast(`Débats modérés : veuillez patienter ${60 - elapsed}s avant votre prochain message.`);
+        showToast(tStr("liveChatRateLimit", { sec: 60 - elapsed }));
         return;
       }
 
-      const nowTime = new Date();
-      const hh = String(nowTime.getHours()).padStart(2, "0");
-      const mm = String(nowTime.getMinutes()).padStart(2, "0");
-
       const currentStationName = state.currentStation ? `${state.currentStation.name} (${state.currentStation.frequency || 'LIVE'})` : "";
-      const currentFlag = state.currentStation ? (state.currentStation.flag || "🌍") : "🌍";
-      const username = state.pioneerUser && state.pioneerUser.username ? `@${state.pioneerUser.username}` : "@PioneerListener";
+      const currentFlag = state.currentStation ? (state.currentStation.code || "🌍") : "🌍";
+      const currentCountry = state.currentStation ? state.currentStation.country : "Global";
+      const username = state.pioneerUser && state.pioneerUser.username ? `@${state.pioneerUser.username}` : "@Pioneer";
 
-      const newMsg = {
-        id: `msg_${Date.now()}`,
-        user: username,
-        flag: currentFlag,
-        country: state.currentStation ? state.currentStation.country : "Global",
-        station: currentStationName,
-        time: `${hh}:${mm}`,
-        text: text,
-        isSuperChat: false
-      };
+      let newMsg = null;
+      if (state.sessionToken) {
+        try {
+          const res = await fetch("/api/livechat", {
+            method: "POST",
+            headers: getAuthHeaders(),
+            body: JSON.stringify({
+              text,
+              stationName: currentStationName,
+              flag: currentFlag,
+              country: currentCountry
+            })
+          });
+          if (res.status === 429) {
+            const errData = await res.json().catch(() => ({}));
+            showToast(tStr("liveChatRateLimit", { sec: errData.retryAfterSeconds || 60 }));
+            return;
+          }
+          if (res.ok) {
+            const data = await res.json();
+            if (data && data.message) {
+              newMsg = formatLiveChatRow(data.message);
+            }
+          }
+        } catch {
+          // Local fallback only if offline
+        }
+      }
+
+      if (!newMsg) {
+        const nowTime = new Date();
+        newMsg = {
+          id: `msg_${Date.now()}`,
+          user: username,
+          flag: currentFlag,
+          country: currentCountry,
+          station: currentStationName,
+          time: `${String(nowTime.getHours()).padStart(2, "0")}:${String(nowTime.getMinutes()).padStart(2, "0")}`,
+          text: text,
+          isSuperChat: false
+        };
+      }
 
       const messages = getLiveChatMessages();
       messages.push(newMsg);
+      state.livechatMessages = messages;
       saveLiveChatMessages(messages);
 
       lastLiveChatPostTime = now;
@@ -2981,32 +3547,32 @@ document.addEventListener("DOMContentLoaded", () => {
       if (livechatCharCounter) livechatCharCounter.textContent = "0";
 
       renderLiveChatMessages();
-      showToast("Message diffusé sur le fil d'antenne ! 💬");
+      showToast(`💬 ${tStr("liveChatMessageSent")}`);
     });
   }
 
-  // Raccordement officiel Pi SDK v2 pour la Dédicace d'Antenne (0.00010 π)
   function executeSuperChatPayment(text) {
     if (!window.Pi || !window.Pi.createPayment) {
-      showToast("Le règlement de la dédicace (0.00010 π) nécessite d'ouvrir Pi Radio dans le Pi Browser.", "error");
+      openAuthGateModal();
+      showToast(tStr("liveChatSuperChatNeedPi"), "error");
       return;
     }
 
-    const currentStationName = state.currentStation ? `${state.currentStation.name} (${state.currentStation.frequency || 'LIVE'})` : "Pi Radio Mondial";
-    const currentFlag = state.currentStation ? (state.currentStation.flag || "🌍") : "🌍";
+    const currentStationName = state.currentStation ? `${state.currentStation.name} (${state.currentStation.frequency || 'LIVE'})` : "Radiora Global";
+    const currentFlag = state.currentStation ? (state.currentStation.code || "🌍") : "🌍";
     const currentCountry = state.currentStation ? state.currentStation.country : "Global";
-    const username = state.pioneerUser && state.pioneerUser.username ? `@${state.pioneerUser.username}` : "@PioneerListener";
+    const username = state.pioneerUser && state.pioneerUser.username ? `@${state.pioneerUser.username}` : "@Pioneer";
 
-    showToast("Ouverture de votre Pi Wallet pour la dédicace d'antenne (0.00010 π)...");
+    showToast(tStr("liveChatSuperChatOpening"));
 
     try {
       window.Pi.createPayment({
         amount: 0.00010,
-        memo: "Pi Radio • Dédicace Officielle à l'Antenne",
+        memo: "Radiora • On-Air Dedication (0.00010 Pi)",
         metadata: {
-          type: "piradio_superchat",
+          type: "radiora_superchat",
           amount_pi: 0.00010,
-          app: "Pi Radio",
+          app: "Radiora",
           user_uid: state.pioneerUser.uid,
           username: username,
           station_name: currentStationName,
@@ -3015,49 +3581,57 @@ document.addEventListener("DOMContentLoaded", () => {
         }
       }, {
         onReadyForServerApproval: function(paymentId) {
-          console.log(`[Pi Radio SuperChat] Envoi approbation serveur pour : ${paymentId}`);
-          fetch("/api/approve", {
+          console.log(`[Radiora On-Air] Approving (3x retry): ${paymentId}`);
+          fetchWithRetry("/api/pi/approve", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ paymentId: paymentId, type: "piradio_superchat" })
-          })
+            headers: getAuthHeaders(),
+            body: JSON.stringify({ paymentId: paymentId, type: "radiora_superchat" })
+          }, 3)
           .then(function(res) { return res.json(); })
-          .then(function(data) {
-            console.log("[Pi Radio SuperChat] Réponse approbation serveur :", data);
-          })
           .catch(function(err) {
-            console.error("[Pi Radio SuperChat] Erreur réseau approbation :", err);
+            console.error("[Radiora On-Air] Approval network error:", err);
           });
         },
         onReadyForServerCompletion: function(paymentId, txid) {
-          console.log(`[Pi Radio SuperChat] Blockchain transaction validée : ${txid}`);
-          fetch("/api/complete", {
+          console.log(`[Radiora On-Air] Completing (3x retry): ${paymentId}`);
+          fetchWithRetry("/api/pi/complete", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ paymentId: paymentId, txid: txid, type: "piradio_superchat" })
+            headers: getAuthHeaders(),
+            body: JSON.stringify({
+              paymentId: paymentId,
+              txid: txid,
+              type: "radiora_superchat",
+              text: text,
+              stationName: currentStationName,
+              flag: currentFlag,
+              country: currentCountry
+            })
+          }, 3)
+          .then(function(res) {
+            if (!res.ok) throw new Error("Server completion failed");
+            return res.json();
           })
-          .then(function(res) { return res.json(); })
-          .then(function(data) {
-            console.log("[Pi Radio SuperChat] Finalisation serveur :", data);
+          .then(function() {
             completeSuperChatPublication(text, txid);
+            fetchNotifications();
           })
           .catch(function(err) {
-            console.error("[Pi Radio SuperChat] Erreur réseau finalisation :", err);
-            completeSuperChatPublication(text, txid);
+            console.error("[Radiora On-Air] Completion verification error:", err);
+            showToast(tStr("paymentServerError"), "error");
           });
         },
         onCancel: function(paymentId) {
-          console.log("[Pi Radio SuperChat] Annulé par l'utilisateur :", paymentId);
-          showToast("Dédicace d'antenne annulée.");
+          console.log("[Radiora On-Air] Cancelled by user:", paymentId);
+          showToast(tStr("liveChatSuperChatCancelled"));
         },
-        onError: function(error, payment) {
-          console.error("[Pi Radio SuperChat] Erreur Pi SDK :", error);
-          showToast("Erreur Pi Network : " + (error ? (error.message || JSON.stringify(error)) : "Transaction non aboutie"), "error");
+        onError: function(error) {
+          console.error("[Radiora On-Air] Pi SDK error:", error);
+          showToast(`${tStr("paymentErrorPrefix")} ${error ? (error.message || "Transaction failed") : "Transaction failed"}`, "error");
         }
       });
     } catch (err) {
-      console.error("[Pi Radio SuperChat] Exception createPayment :", err);
-      showToast("Erreur Pi : " + (err.message || err), "error");
+      console.error("[Radiora On-Air] createPayment exception:", err);
+      showToast(`${tStr("paymentErrorPrefix")} ${err.message || err}`, "error");
     }
   }
 
@@ -3066,9 +3640,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const hh = String(nowTime.getHours()).padStart(2, "0");
     const mm = String(nowTime.getMinutes()).padStart(2, "0");
 
-    const currentStationName = state.currentStation ? `${state.currentStation.name} (${state.currentStation.frequency || 'LIVE'})` : "Pi Radio Mondial";
-    const currentFlag = state.currentStation ? (state.currentStation.flag || "🌍") : "🌍";
-    const username = state.pioneerUser && state.pioneerUser.username ? `@${state.pioneerUser.username}` : "@PioneerListener";
+    const currentStationName = state.currentStation ? `${state.currentStation.name} (${state.currentStation.frequency || 'LIVE'})` : "Radiora Global";
+    const currentFlag = state.currentStation ? (state.currentStation.code || "🌍") : "🌍";
+    const username = state.pioneerUser && state.pioneerUser.username ? `@${state.pioneerUser.username}` : "@Pioneer";
 
     const superMsg = {
       id: `sc_${Date.now()}`,
@@ -3080,7 +3654,7 @@ document.addEventListener("DOMContentLoaded", () => {
       text: text,
       isSuperChat: true,
       amount: "0.00010 π",
-      txid: txid || "pi_tx_verified"
+      txid: txid
     };
 
     const messages = getLiveChatMessages();
@@ -3091,10 +3665,9 @@ document.addEventListener("DOMContentLoaded", () => {
     if (livechatCharCounter) livechatCharCounter.textContent = "0";
 
     renderLiveChatMessages();
-    showToast("⭐ Dédicace officielle validée sur la blockchain Pi et diffusée à l'antenne ! 📻");
+    showToast(`⭐ ${tStr("liveChatSuperChatPublished")}`);
   }
 
-  // Bouton SuperChat raccordé au Pi SDK (0.00010 π)
   if (sendSuperChatBtn) {
     sendSuperChatBtn.addEventListener("click", () => {
       if (!state.pioneerUser) {
@@ -3105,7 +3678,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!livechatInput) return;
       const text = livechatInput.value.trim();
       if (!text) {
-        showToast("Veuillez saisir votre message de dédicace d'abord.");
+        showToast(tStr("liveChatEnterDedication"));
         return;
       }
 
@@ -3146,9 +3719,14 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  // --- INITIALISATION AU DÉMARRAGE ---
+  // --- INITIALIZATION (INSTANT PAINT FROM CACHE + EDGE CDN REFRESH, ZERO SILENT AUTO-LOGIN) ---
   loadSavedStations();
   populateCountryDropdown();
   updateFrequencyChips();
   applyLanguage(state.lang);
+  loadStationsCatalog();
+  fetchLiveChatFromServer();
+  if (state.pioneerUser && state.sessionToken) {
+    fetchNotifications();
+  }
 });

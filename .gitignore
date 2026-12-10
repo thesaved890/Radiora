@@ -4,4 +4,7 @@ Thumbs.db
 *.log
 .env
 .env.local
-
+.env.*.local
+validation-key.txt
+public/validation-key.txt
+radiora_logo_source.png
