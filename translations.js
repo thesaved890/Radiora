@@ -207,7 +207,21 @@ const TRANSLATIONS = {
     notifAllReadToast: "All notifications marked as read.",
     showMoreStations: "Show more stations ({count} remaining)",
     verifyingStream: "Verifying stream access...",
-    streamDeniedPass: "3-minute preview ended. Activate a Radiora Pi Pass to continue listening."
+    streamDeniedPass: "3-minute preview ended. Activate a Radiora Pi Pass to continue listening.",
+    // Tune-In Ping & Anti-Scam
+    pingBtnTitle: "Invite a Pioneer via Pi Notification",
+    pingModalTitle: "Invite a Pioneer to Listen",
+    pingModalDesc: "Send a pure-text Pi notification (zero links) to invite a Pioneer registered on Radiora to tune in.",
+    pingUsernamePlaceholder: "Enter Pioneer @username...",
+    pingSendBtn: "Send Pi Notification",
+    pingSending: "Sending...",
+    pingSentToast: "Pi notification sent to {user}!",
+    pingNotFoundToast: "This Pioneer has not signed in to Radiora yet.",
+    pingRateLimitToast: "Please wait before sending another invite.",
+    pingNeedStationToast: "Select and play a radio station first.",
+    pingSelfToast: "Please enter another Pioneer's @username.",
+    pingErrorToast: "Unable to send notification right now.",
+    linkBlockedToast: "External links are blocked on Radiora for Pioneer safety."
   },
   fr: {
     pageTitle: "Radiora — Radio Mondiale en Direct",
@@ -414,6 +428,20 @@ const TRANSLATIONS = {
     notifAllReadToast: "Toutes les notifications ont été marquées comme lues.",
     showMoreStations: "Afficher plus de stations ({count} restantes)",
     verifyingStream: "Vérification de l'accès au flux...",
-    streamDeniedPass: "Essai de 3 minutes terminé. Activez un Pass Radiora en Pi pour continuer."
+    streamDeniedPass: "Essai de 3 minutes terminé. Activez un Pass Radiora en Pi pour continuer.",
+    // Tune-In Ping & Anti-Scam
+    pingBtnTitle: "Inviter un Pionnier par Notification Pi",
+    pingModalTitle: "Inviter un Pionnier à écouter",
+    pingModalDesc: "Envoyez une notification Pi texte pur (zéro lien) à un Pionnier inscrit sur Radiora pour l'inviter sur cette station.",
+    pingUsernamePlaceholder: "Entrez le @pseudo du Pionnier...",
+    pingSendBtn: "Envoyer la Notification Pi",
+    pingSending: "Envoi...",
+    pingSentToast: "Notification Pi envoyée à {user} !",
+    pingNotFoundToast: "Ce Pionnier ne s'est pas encore connecté à Radiora.",
+    pingRateLimitToast: "Veuillez patienter avant d'envoyer une autre invitation.",
+    pingNeedStationToast: "Sélectionnez d'abord une station radio.",
+    pingSelfToast: "Veuillez saisir le @pseudo d'un autre Pionnier.",
+    pingErrorToast: "Impossible d'envoyer la notification pour le moment.",
+    linkBlockedToast: "Les liens externes sont bloqués sur Radiora pour la sécurité des Pionniers."
   }
 };

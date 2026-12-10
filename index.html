@@ -27,7 +27,7 @@
   <script src="https://sdk.minepi.com/pi-sdk.js"></script>
 
   <!-- Stylesheet -->
-  <link rel="stylesheet" href="style.css?v=6.3">
+  <link rel="stylesheet" href="style.css?v=6.4">
 </head>
 <body>
 
@@ -116,10 +116,11 @@
   </nav>
 
   <!-- ============================================================
-       HERO BANNER
+       HERO BANNER (WITH SUBTLE TRANSPARENT RADIORA WATERMARK)
        ============================================================ -->
   <section class="hero-section" id="heroSection">
     <div class="hero-box">
+      <img src="icon-512.png" alt="" aria-hidden="true" class="hero-watermark" />
       <div class="hero-info">
         <h1 data-i18n="appTitle">Radiora</h1>
         <p data-i18n="slogan">Global Live Radio for Pioneers</p>
@@ -138,15 +139,6 @@
           <div class="badge-lbl" data-i18n="badgeFrom">Passes from</div>
         </div>
       </div>
-    </div>
-
-    <!-- Legal Links -->
-    <div style="text-align: center; padding: 24px 10px 120px; font-size: 13px; color: #64748b;">
-      <p style="margin-bottom: 8px; color: #94a3b8;" data-i18n="footerTagline">Radiora • Global Web3 Live Radio Tuner</p>
-      <p>
-        <a href="/privacy" style="color: #e6b84c; text-decoration: none; margin: 0 8px; font-weight: 600;" data-i18n="privacyPolicy">Privacy Policy</a> •
-        <a href="/terms" style="color: #e6b84c; text-decoration: none; margin: 0 8px; font-weight: 600;" data-i18n="termsOfService">Terms of Service</a>
-      </p>
     </div>
   </section>
 
@@ -422,7 +414,18 @@
   </section>
 
   <!-- ============================================================
-       FLOATING AUDIO PLAYER
+       CLEAN SITE FOOTER (PRIVACY & TERMS AT BOTTOM OF PAGE)
+       ============================================================ -->
+  <footer class="site-footer">
+    <p class="site-footer-tagline" data-i18n="footerTagline">Radiora • Global Web3 Live Radio Tuner</p>
+    <p class="site-footer-links">
+      <a href="/privacy" data-i18n="privacyPolicy">Privacy Policy</a> •
+      <a href="/terms" data-i18n="termsOfService">Terms of Service</a>
+    </p>
+  </footer>
+
+  <!-- ============================================================
+       FLOATING AUDIO PLAYER (CLEAN 1-ROW MOBILE LAYOUT)
        ============================================================ -->
   <div class="player-bar" id="playerBar">
     <div class="player-inner">
@@ -452,15 +455,48 @@
       </div>
 
       <div class="player-extras-right">
-        <button id="volumeBoostBtn" class="volume-boost-btn">
-          <span>⚡ Boost</span>
+        <button id="pingFriendBtn" class="ping-friend-btn" aria-label="Invite a Pioneer to listen">
+          <span>🎧</span>
         </button>
 
-        <div class="volume-slider-box" style="display: flex; align-items: center; gap: 8px;">
+        <button id="volumeBoostBtn" class="volume-boost-btn">
+          <span>⚡</span><span class="boost-label"> Boost</span>
+        </button>
+
+        <div class="volume-slider-box">
           <span style="font-size: 14px;">🔊</span>
           <input type="range" id="volumeSlider" min="0" max="1" step="0.05" value="0.8" style="width: 80px; accent-color: var(--pi-gold); cursor: pointer;">
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       TUNE-IN PING MODAL (PURE-TEXT PI NOTIFICATION, ZERO LINKS)
+       ============================================================ -->
+  <div class="receiver-modal-overlay" id="pingModal" style="display: none;">
+    <div class="receiver-modal-card">
+      <div class="receiver-modal-icon">🎧</div>
+      <h3 class="receiver-modal-title" data-i18n="pingModalTitle">Invite a Pioneer to Listen</h3>
+      <p class="receiver-modal-desc" data-i18n="pingModalDesc">
+        Send a pure-text Pi notification (no links) to invite a Pioneer registered on Radiora to tune in to the current station.
+      </p>
+      <p id="pingStationLabel" style="font-size: 0.85rem; color: var(--pi-gold); font-weight: 700; margin-bottom: 12px;"></p>
+      <input
+        type="text"
+        id="pingUsernameInput"
+        class="ping-input-field"
+        placeholder="@username"
+        maxlength="34"
+        autocomplete="off"
+      />
+      <button type="button" id="sendPingBtn" class="receiver-pay-btn">
+        <span>🔔</span>
+        <span data-i18n="pingSendBtn">Send Pi Notification</span>
+      </button>
+      <button type="button" id="closePingModalBtn" class="receiver-cancel-btn" data-i18n="profileClose">
+        Close
+      </button>
     </div>
   </div>
 
@@ -613,8 +649,8 @@
   </div>
 
   <!-- SCRIPTS (deferred; catalog loads instantaneously via localStorage + Edge CDN /api/stations) -->
-  <script defer src="translations.js?v=6.3"></script>
-  <script defer src="search-directory.js?v=6.3"></script>
-  <script defer src="app.js?v=6.3"></script>
+  <script defer src="translations.js?v=6.4"></script>
+  <script defer src="search-directory.js?v=6.4"></script>
+  <script defer src="app.js?v=6.4"></script>
 </body>
 </html>

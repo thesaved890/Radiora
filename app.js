@@ -201,6 +201,12 @@ document.addEventListener("DOMContentLoaded", () => {
   const masterPlayIcon = document.getElementById("masterPlayIcon");
   const prevStationBtn = document.getElementById("prevStationBtn");
   const nextStationBtn = document.getElementById("nextStationBtn");
+  const pingFriendBtn = document.getElementById("pingFriendBtn");
+  const pingModal = document.getElementById("pingModal");
+  const pingStationLabel = document.getElementById("pingStationLabel");
+  const pingUsernameInput = document.getElementById("pingUsernameInput");
+  const sendPingBtn = document.getElementById("sendPingBtn");
+  const closePingModalBtn = document.getElementById("closePingModalBtn");
   const volumeBoostBtn = document.getElementById("volumeBoostBtn");
   const volumeSlider = document.getElementById("volumeSlider");
   const normalizerToggle = document.getElementById("normalizerToggle");
@@ -1424,6 +1430,8 @@ document.addEventListener("DOMContentLoaded", () => {
     if (nextStationBtn) nextStationBtn.title = t.nextStationTitle;
     if (masterPlayBtn) masterPlayBtn.title = t.playPauseTitle;
     if (volumeBoostBtn) volumeBoostBtn.title = t.boostTitle;
+    if (pingFriendBtn) pingFriendBtn.title = t.pingBtnTitle;
+    if (pingUsernameInput) pingUsernameInput.placeholder = t.pingUsernamePlaceholder;
     if (countrySelect && countrySelect.options[0]) {
       countrySelect.options[0].textContent = `🌍 ${t.allCountries}`;
     }
@@ -3043,6 +3051,98 @@ document.addEventListener("DOMContentLoaded", () => {
     nextStationBtn.addEventListener("click", () => playAdjacentStation(1));
   }
 
+  // Pure-Text Tune-In Ping Modal (zero links)
+  function openPingModal() {
+    if (!state.pioneerUser) {
+      openAuthGateModal();
+      return;
+    }
+    if (!state.currentStation) {
+      showToast(tStr("pingNeedStationToast"));
+      return;
+    }
+    if (pingStationLabel) {
+      pingStationLabel.textContent = `📻 ${state.currentStation.name}`;
+    }
+    if (pingUsernameInput) {
+      pingUsernameInput.value = "";
+    }
+    if (pingModal) {
+      pingModal.style.display = "flex";
+    }
+  }
+
+  function closePingModal() {
+    if (pingModal) pingModal.style.display = "none";
+  }
+
+  if (pingFriendBtn) {
+    pingFriendBtn.addEventListener("click", openPingModal);
+  }
+  if (closePingModalBtn) {
+    closePingModalBtn.addEventListener("click", closePingModal);
+  }
+  if (pingModal) {
+    pingModal.addEventListener("click", (e) => {
+      if (e.target === pingModal) closePingModal();
+    });
+  }
+  if (sendPingBtn) {
+    sendPingBtn.addEventListener("click", async () => {
+      if (!state.pioneerUser || !state.sessionToken) {
+        closePingModal();
+        openAuthGateModal();
+        return;
+      }
+      if (!state.currentStation) {
+        showToast(tStr("pingNeedStationToast"));
+        return;
+      }
+      const rawTarget = (pingUsernameInput ? pingUsernameInput.value : "").trim().replace(/^@+/, "");
+      if (!rawTarget || rawTarget.length < 2) {
+        showToast(tStr("pingUsernamePlaceholder"));
+        return;
+      }
+      if (rawTarget.toLowerCase() === String(state.pioneerUser.username || "").toLowerCase()) {
+        showToast(tStr("pingSelfToast"));
+        return;
+      }
+
+      sendPingBtn.disabled = true;
+      const originalHtml = sendPingBtn.innerHTML;
+      sendPingBtn.innerHTML = `<span class="btn-spinner"></span> <span>${escapeHtml(tStr("pingSending"))}</span>`;
+
+      try {
+        const res = await fetch("/api/ping", {
+          method: "POST",
+          headers: getAuthHeaders(),
+          body: JSON.stringify({
+            targetUsername: rawTarget,
+            stationName: state.currentStation.name
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.ok) {
+          closePingModal();
+          showToast(`🔔 ${tStr("pingSentToast", { user: data.recipient || `@${rawTarget}` })}`);
+        } else if (data.code === "USER_NOT_FOUND") {
+          showToast(tStr("pingNotFoundToast"), "error");
+        } else if (data.code === "RATE_LIMIT") {
+          showToast(tStr("pingRateLimitToast"), "error");
+        } else if (data.code === "SELF_PING") {
+          showToast(tStr("pingSelfToast"), "error");
+        } else {
+          showToast(tStr("pingErrorToast"), "error");
+        }
+      } catch {
+        showToast(tStr("pingErrorToast"), "error");
+      } finally {
+        sendPingBtn.disabled = false;
+        sendPingBtn.innerHTML = originalHtml;
+      }
+    });
+  }
+
   // Volume Boost (+50%)
   if (volumeBoostBtn) {
     volumeBoostBtn.addEventListener("click", () => {
@@ -3477,6 +3577,10 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
+  function hasExternalLink(text) {
+    return /(https?:\/\/|www\.|\bt\.me\/|\bwa\.me\/|\bbit\.ly\/|\btinyurl\.com\/|\bdiscord\.gg\/|\b[a-z0-9-]+\.(?:com|net|org|io|xyz|app|site|online|click|link|vip|top|cc|co|ru|cn|tk|ml|ga|cf)\b)/i.test(text || "");
+  }
+
   if (sendFreeMessageBtn) {
     sendFreeMessageBtn.addEventListener("click", async () => {
       if (!state.pioneerUser) {
@@ -3488,6 +3592,11 @@ document.addEventListener("DOMContentLoaded", () => {
       const text = livechatInput.value.trim();
       if (!text) {
         showToast(tStr("liveChatEnterMessage"));
+        return;
+      }
+
+      if (hasExternalLink(text)) {
+        showToast(`🛡️ ${tStr("linkBlockedToast")}`, "error");
         return;
       }
 
@@ -3516,6 +3625,13 @@ document.addEventListener("DOMContentLoaded", () => {
               country: currentCountry
             })
           });
+          if (res.status === 400) {
+            const errData = await res.json().catch(() => ({}));
+            if (errData.code === "LINK_BLOCKED") {
+              showToast(`🛡️ ${tStr("linkBlockedToast")}`, "error");
+              return;
+            }
+          }
           if (res.status === 429) {
             const errData = await res.json().catch(() => ({}));
             showToast(tStr("liveChatRateLimit", { sec: errData.retryAfterSeconds || 60 }));
@@ -3688,6 +3804,10 @@ document.addEventListener("DOMContentLoaded", () => {
       const text = livechatInput.value.trim();
       if (!text) {
         showToast(tStr("liveChatEnterDedication"));
+        return;
+      }
+      if (hasExternalLink(text)) {
+        showToast(`🛡️ ${tStr("linkBlockedToast")}`, "error");
         return;
       }
 

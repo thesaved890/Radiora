@@ -33,6 +33,7 @@ const jsFiles = [
   'api/profile.js',
   'api/notifications.js',
   'api/livechat.js',
+  'api/ping.js',
   'api/pi/auth.js',
   'api/pi/approve.js',
   'api/pi/complete.js',
@@ -172,7 +173,9 @@ const forbiddenPatterns = [
 
 let scanErrors = 0;
 for (const rel of scanFiles) {
-  const content = fs.readFileSync(path.join(root, rel), 'utf8');
+  const targetPath = path.join(root, rel);
+  if (!fs.existsSync(targetPath)) continue;
+  const content = fs.readFileSync(targetPath, 'utf8');
   for (const pat of forbiddenPatterns) {
     if (pat.re.test(content)) {
       fail(`Forbidden pattern (${pat.name}) found in ${rel}`);

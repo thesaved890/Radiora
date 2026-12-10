@@ -133,14 +133,21 @@ async function completePiPayment(paymentId, txid) {
   return { ok: res.ok, status: res.status, data };
 }
 
+// Anti-scam / anti-phishing link detector (blocks external URLs in community messages & dedications)
+function containsExternalLink(text) {
+  if (!text || typeof text !== 'string') return false;
+  return /(https?:\/\/|www\.|\bt\.me\/|\bwa\.me\/|\bbit\.ly\/|\btinyurl\.com\/|\bdiscord\.gg\/|\b[a-z0-9-]+\.(?:com|net|org|io|xyz|app|site|online|click|link|vip|top|cc|co|ru|cn|tk|ml|ga|cf)\b)/i.test(text);
+}
+
 // Official Pi App Notification Center API: POST /v2/in_app_notifications/notify
+// Uses strictly pure text and root subroute "/" (zero external links)
 async function sendPiInAppNotification({ userUid, title, body, subroute = '/' }) {
   const apiKey = getPiApiKey();
   if (!apiKey || !userUid) {
     return { ok: false, delivered: false, error: 'Missing API key or userUid' };
   }
 
-  const safeSubroute = typeof subroute === 'string' && subroute.startsWith('/') ? subroute : '/';
+  const safeSubroute = '/';
   try {
     const res = await fetchWithRetry(`${PI_API_BASE}/in_app_notifications/notify`, {
       method: 'POST',
@@ -170,6 +177,10 @@ async function sendPiInAppNotification({ userUid, title, body, subroute = '/' })
   } catch (err) {
     return { ok: false, delivered: false, error: err.message };
   }
+}
+
+function getAdminUid() {
+  return (process.env.RADIORA_ADMIN_UID || '').trim();
 }
 
 // Signed stateless session token (HMAC-SHA256)
@@ -278,6 +289,8 @@ module.exports = {
   approvePiPayment,
   completePiPayment,
   sendPiInAppNotification,
+  containsExternalLink,
+  getAdminUid,
   signSession,
   verifySessionToken,
   getSessionFromRequest,

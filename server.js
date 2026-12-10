@@ -25,7 +25,8 @@ const handlers = {
   '/api/stream-access': require('./api/stream-access'),
   '/api/profile': require('./api/profile'),
   '/api/notifications': require('./api/notifications'),
-  '/api/livechat': require('./api/livechat')
+  '/api/livechat': require('./api/livechat'),
+  '/api/ping': require('./api/ping')
 };
 
 const MIME_TYPES = {

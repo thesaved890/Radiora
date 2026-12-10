@@ -4,6 +4,8 @@ const {
   getPiApiKey,
   completePiPayment,
   sendPiInAppNotification,
+  containsExternalLink,
+  getAdminUid,
   getSessionFromRequest,
   setApiHeaders
 } = require('../_lib/pi');
@@ -78,10 +80,10 @@ module.exports = async function handler(req, res) {
         txid
       };
 
-      const notifTitle = plan.isLifetime ? 'Lifetime VIP Pass Activated' : `${plan.nameEn} Activated`;
+      const notifTitle = plan.isLifetime ? 'Radiora — Lifetime VIP Pass Activated' : `Radiora — ${plan.nameEn} Activated`;
       const notifBody = plan.isLifetime
-        ? `Your Radiora Lifetime VIP Pass (${plan.pricePi} π) is active across all global stations.`
-        : `Your Radiora ${plan.nameEn} (${plan.pricePi} π) is active for ${plan.durationDays} days.`;
+        ? `Your Radiora Lifetime VIP Pass (${plan.pricePi} π) is active. Open Radiora in Pi Browser to enjoy unlimited stations.`
+        : `Your Radiora ${plan.nameEn} (${plan.pricePi} π) is active for ${plan.durationDays} days. Open Radiora in Pi Browser to listen.`;
 
       if (pioneerUid) {
         const notifyRes = await sendPiInAppNotification({
@@ -91,6 +93,28 @@ module.exports = async function handler(req, res) {
           subroute: '/'
         });
         piNotifyDelivered = Boolean(notifyRes.delivered);
+      }
+
+      // Notify Radiora Admin in Pi App Notification Center when another Pioneer completes a payment
+      const adminUid = getAdminUid();
+      if (adminUid && adminUid !== pioneerUid) {
+        const adminTitle = 'Radiora — New Pass Payment';
+        const adminBody = `@${username} activated ${plan.nameEn} (${plan.pricePi} π) on Radiora.`;
+        const adminNotify = await sendPiInAppNotification({
+          userUid: adminUid,
+          title: adminTitle,
+          body: adminBody,
+          subroute: '/'
+        });
+        if (isSupabaseConfigured()) {
+          await insertRow('radiora_notifications', {
+            pioneer_uid: adminUid,
+            type: 'admin_payment',
+            title: adminTitle,
+            body: adminBody,
+            pi_notify_sent: Boolean(adminNotify.delivered)
+          });
+        }
       }
 
       if (isSupabaseConfigured() && pioneerUid) {
@@ -133,23 +157,45 @@ module.exports = async function handler(req, res) {
         });
       }
     } else {
-      // Verified On-Air Dedication (SuperChat)
-      const textBody = String((req.body && req.body.text) || meta.text || '').trim().slice(0, 280);
+      // Verified On-Air Dedication (SuperChat — anti-scam link stripping + pure-text notification)
+      const rawTextBody = String((req.body && req.body.text) || meta.text || '').trim().slice(0, 280);
+      const textBody = containsExternalLink(rawTextBody) ? '' : rawTextBody;
       const stationName = String((req.body && req.body.stationName) || meta.station_name || 'Radiora Global').slice(0, 120);
       const flag = String((req.body && req.body.flag) || '🌍').slice(0, 8);
       const country = String((req.body && req.body.country) || meta.country || 'Global').slice(0, 60);
 
-      const notifTitle = 'On-Air Dedication Published';
-      const notifBody = `Your verified dedication (${SUPERCHAT_PRICE_PI} π) is now live on Radiora On-Air & Debates.`;
+      const notifTitle = 'Radiora — On-Air Dedication Published';
+      const notifBody = `Your verified On-Air Dedication (${SUPERCHAT_PRICE_PI} π) is live on Radiora. Open Radiora in Pi Browser to join the debate.`;
 
       if (pioneerUid) {
         const notifyRes = await sendPiInAppNotification({
           userUid: pioneerUid,
           title: notifTitle,
           body: notifBody,
-          subroute: '/?tab=livechat'
+          subroute: '/'
         });
         piNotifyDelivered = Boolean(notifyRes.delivered);
+      }
+
+      const adminUid = getAdminUid();
+      if (adminUid && adminUid !== pioneerUid) {
+        const adminTitle = 'Radiora — New On-Air Dedication';
+        const adminBody = `@${username} published a verified On-Air Dedication (${SUPERCHAT_PRICE_PI} π) on Radiora.`;
+        const adminNotify = await sendPiInAppNotification({
+          userUid: adminUid,
+          title: adminTitle,
+          body: adminBody,
+          subroute: '/'
+        });
+        if (isSupabaseConfigured()) {
+          await insertRow('radiora_notifications', {
+            pioneer_uid: adminUid,
+            type: 'admin_payment',
+            title: adminTitle,
+            body: adminBody,
+            pi_notify_sent: Boolean(adminNotify.delivered)
+          });
+        }
       }
 
       if (isSupabaseConfigured() && pioneerUid) {

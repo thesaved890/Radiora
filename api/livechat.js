@@ -1,6 +1,21 @@
-// GET/POST /api/livechat — Real On-Air & Debates messages (zero fake/seeded messages)
-const { getSessionFromRequest, setApiHeaders } = require('./_lib/pi');
+// GET/POST /api/livechat — Real On-Air & Debates messages (zero fake messages, anti-scam link filter, @mention Pi Notifications)
+const {
+  getSessionFromRequest,
+  containsExternalLink,
+  sendPiInAppNotification,
+  setApiHeaders
+} = require('./_lib/pi');
 const { isSupabaseConfigured, selectRows, insertRow, upsertRow } = require('./_lib/supabase');
+
+function extractMentions(text) {
+  const matches = text.match(/@([a-zA-Z0-9_.-]{2,32})/g) || [];
+  const unique = new Set();
+  for (const m of matches) {
+    unique.add(m.slice(1).toLowerCase());
+    if (unique.size >= 3) break;
+  }
+  return Array.from(unique);
+}
 
 module.exports = async function handler(req, res) {
   if (req.method === 'OPTIONS') {
@@ -33,6 +48,14 @@ module.exports = async function handler(req, res) {
     const cleanText = String(text || '').trim().slice(0, 280);
     if (!cleanText) {
       return res.status(400).json({ error: 'Message text is required' });
+    }
+
+    // Strict anti-scam filter: block any external URL in community debates
+    if (containsExternalLink(cleanText)) {
+      return res.status(400).json({
+        error: 'External links are not allowed for Pioneer safety.',
+        code: 'LINK_BLOCKED'
+      });
     }
 
     if (!isSupabaseConfigured()) {
@@ -85,6 +108,42 @@ module.exports = async function handler(req, res) {
 
     if (!inserted.ok || !Array.isArray(inserted.data) || !inserted.data[0]) {
       return res.status(502).json({ error: 'Failed to publish message' });
+    }
+
+    // Pure-text Pi In-App Notifications for @mentions (zero links, subroute "/")
+    const mentionedUsernames = extractMentions(cleanText).filter(
+      (u) => u !== String(session.username || '').toLowerCase()
+    );
+    if (mentionedUsernames.length > 0) {
+      for (const targetUsername of mentionedUsernames) {
+        try {
+          const userLookup = await selectRows(
+            'radiora_users',
+            `username=ilike.${encodeURIComponent(targetUsername)}&limit=1`
+          );
+          const recipient = userLookup.ok && Array.isArray(userLookup.data) && userLookup.data[0];
+          if (!recipient || recipient.pioneer_uid === session.uid) continue;
+
+          const notifTitle = 'Radiora — New Mention';
+          const notifBody = `@${session.username} mentioned you in On-Air & Debates. Open Radiora in Pi Browser to join the discussion.`;
+          const piNotify = await sendPiInAppNotification({
+            userUid: recipient.pioneer_uid,
+            title: notifTitle,
+            body: notifBody,
+            subroute: '/'
+          });
+
+          await insertRow('radiora_notifications', {
+            pioneer_uid: recipient.pioneer_uid,
+            type: 'mention',
+            title: notifTitle,
+            body: notifBody,
+            pi_notify_sent: Boolean(piNotify.delivered)
+          });
+        } catch {
+          // Non-blocking best-effort delivery
+        }
+      }
     }
 
     return res.status(201).json({ ok: true, message: inserted.data[0] });
