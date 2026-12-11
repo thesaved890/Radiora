@@ -263,6 +263,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const notifDropdown = document.getElementById("notifDropdown");
   const notifList = document.getElementById("notifList");
   const notifMarkAllReadBtn = document.getElementById("notifMarkAllReadBtn");
+  const notifCloseBtn = document.getElementById("notifCloseBtn");
 
   // Profile & Avatar Upload Modal
   const profileModal = document.getElementById("profileModal");
@@ -2760,6 +2761,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function updateAuthUI() {
+    document.body.classList.toggle("user-signed-in", Boolean(state.pioneerUser));
     if (state.pioneerUser) {
       authBtn.className = "auth-btn connected";
       if (authLiveDot) authLiveDot.style.display = "none";
@@ -3169,6 +3171,12 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   if (notifMarkAllReadBtn) {
     notifMarkAllReadBtn.addEventListener("click", markAllNotificationsRead);
+  }
+  if (notifCloseBtn && notifDropdown) {
+    notifCloseBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      notifDropdown.classList.remove("open");
+    });
   }
 
   disconnectBtn.addEventListener("click", () => {

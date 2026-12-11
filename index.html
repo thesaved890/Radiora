@@ -27,7 +27,7 @@
   <script src="https://sdk.minepi.com/pi-sdk.js"></script>
 
   <!-- Stylesheet -->
-  <link rel="stylesheet" href="style.css?v=7.1">
+  <link rel="stylesheet" href="style.css?v=7.2">
 </head>
 <body>
 
@@ -65,7 +65,10 @@
           <div id="notifDropdown" class="notif-dropdown">
             <div class="notif-dropdown-header">
               <span data-i18n="notifTitle">Notifications</span>
-              <button type="button" id="notifMarkAllReadBtn" class="notif-mark-read-btn" data-i18n="notifMarkAllRead">Mark all read</button>
+              <div class="notif-header-actions">
+                <button type="button" id="notifMarkAllReadBtn" class="notif-mark-read-btn" data-i18n="notifMarkAllRead">Mark all read</button>
+                <button type="button" id="notifCloseBtn" class="notif-close-btn" aria-label="Close">✕</button>
+              </div>
             </div>
             <div id="notifList" class="notif-list"></div>
           </div>
@@ -689,8 +692,8 @@
   </div>
 
   <!-- SCRIPTS (deferred; catalog loads instantaneously via localStorage + Edge CDN /api/stations) -->
-  <script defer src="translations.js?v=7.1"></script>
-  <script defer src="search-directory.js?v=7.1"></script>
-  <script defer src="app.js?v=7.1"></script>
+  <script defer src="translations.js?v=7.2"></script>
+  <script defer src="search-directory.js?v=7.2"></script>
+  <script defer src="app.js?v=7.2"></script>
 </body>
 </html>

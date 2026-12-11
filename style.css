@@ -1213,8 +1213,8 @@ body.chat-mode .site-footer {
 }
 
 .chat-msg-row.own-msg .chat-msg-popover {
-  right: auto;
-  left: 0;
+  right: 0;
+  left: auto;
 }
 
 .chat-msg-row.is-sticker .chat-msg-body-col {
@@ -1675,6 +1675,17 @@ button.chat-msg-status.failed {
   }
   .disconnect-text {
     display: none; /* Affiche l'icône rouge ⏻ seule sur smartphone, éliminant tout débordement */
+  }
+  body.user-signed-in .brand-title {
+    display: none; /* Garde le logo doré R net à gauche quand le badge Pass: 90d + cloche + profil sont affichés */
+  }
+  .notif-dropdown {
+    position: fixed;
+    top: 58px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: calc(100vw - 24px);
   }
 
   .livechat-panel {
@@ -2678,6 +2689,32 @@ button.chat-msg-status.failed {
   border-bottom: 1px solid var(--border-subtle);
   font-size: 0.85rem;
   font-weight: 700;
+  color: #ffffff;
+}
+
+.notif-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.notif-close-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #e6ecf5;
+  font-size: 0.78rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.notif-close-btn:hover {
+  border-color: var(--pi-gold);
   color: #ffffff;
 }
 
