@@ -1,15 +1,18 @@
-// POST /api/pi/complete — Complete Pi payment with 3x retry, grant server entitlement / publish SuperChat,
-// store personal notification isolated by pioneer_uid, and send official Pi In-App Notification.
+// POST /api/pi/complete — Complete a Pi payment, grant the Pass entitlement FIRST (fast, < 3s),
+// then send non-blocking Pi In-App Notifications. Also handles:
+//  - already-completed payments (idempotent recovery: never lose a debited payment)
+//  - action "cancel" for stuck incomplete payments that have no txid (unblocks new payments)
 const {
   getPiApiKey,
+  getPiPayment,
   completePiPayment,
+  cancelPiPayment,
   sendPiInAppNotification,
-  containsExternalLink,
   getAdminUid,
   getSessionFromRequest,
   setApiHeaders
 } = require('../_lib/pi');
-const { SUBSCRIPTION_PLANS, SUPERCHAT_PRICE_PI } = require('../_lib/plans');
+const { SUBSCRIPTION_PLANS } = require('../_lib/plans');
 const { isSupabaseConfigured, selectRows, upsertRow, insertRow } = require('../_lib/supabase');
 
 module.exports = async function handler(req, res) {
@@ -18,233 +21,178 @@ module.exports = async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
-  const { paymentId, txid, planId, type } = req.body || {};
+  const { paymentId, txid, planId, type, action } = req.body || {};
+
+  if (!getPiApiKey()) {
+    console.error('[Radiora Complete] PI_API_KEY is not configured');
+    return res.status(500).json({ error: 'PI_API_KEY is not configured in server environment', code: 'PI_API_KEY_MISSING' });
+  }
+
+  // --- Cancel a stuck incomplete payment (no txid yet) so a new payment can start ---
+  if (action === 'cancel') {
+    if (!paymentId) return res.status(400).json({ error: 'paymentId is required' });
+    const session = getSessionFromRequest(req);
+    if (!session) return res.status(401).json({ error: 'Pi Sign-In required' });
+    try {
+      const lookup = await getPiPayment(paymentId);
+      if (!lookup.ok || !lookup.data) {
+        return res.status(lookup.status || 502).json({ error: 'Unable to fetch payment', code: 'PAYMENT_LOOKUP_FAILED' });
+      }
+      if (String(lookup.data.user_uid || '') !== session.uid) {
+        return res.status(403).json({ error: 'Payment does not belong to this Pioneer' });
+      }
+      const cancelled = await cancelPiPayment(paymentId);
+      return res.status(cancelled.ok ? 200 : (cancelled.status || 502)).json({
+        ok: cancelled.ok,
+        status: 'cancelled',
+        details: cancelled.ok ? undefined : cancelled.data
+      });
+    } catch (err) {
+      console.error('[Radiora Complete] Cancel error:', err.message);
+      return res.status(500).json({ error: 'Payment cancel server error' });
+    }
+  }
+
   if (!paymentId || !txid) {
     return res.status(400).json({ error: 'paymentId and txid are required' });
   }
 
-  if (!getPiApiKey()) {
-    console.error('[Radiora Complete] PI_API_KEY is not configured');
-    return res.status(500).json({ error: 'PI_API_KEY is not configured in server environment' });
+  if (type === 'radiora_superchat') {
+    return res.status(410).json({ error: 'On-Air Dedications are no longer offered. Debates are 100% free.' });
   }
 
   try {
-    // 1. Complete payment on Pi Network with 3x automatic retry
+    // 1. Complete payment on Pi Network (3x retry). If it was already completed, recover idempotently.
+    let piData = null;
     const completion = await completePiPayment(paymentId, txid);
-    if (!completion.ok) {
-      return res.status(completion.status || 502).json({
-        error: 'Pi Network payment completion failed',
-        details: completion.data
-      });
+    if (completion.ok) {
+      piData = completion.data || {};
+    } else {
+      const lookup = await getPiPayment(paymentId);
+      const st = lookup.ok && lookup.data && lookup.data.status;
+      if (st && st.developer_completed && st.transaction_verified) {
+        piData = lookup.data; // already completed earlier -> grant the Pass now, never lose a debited payment
+      } else {
+        return res.status(completion.status || 502).json({
+          error: 'Pi Network payment completion failed',
+          code: 'PI_COMPLETE_FAILED',
+          details: completion.data
+        });
+      }
     }
 
-    const piData = completion.data || {};
     const meta = piData.metadata || {};
     const session = getSessionFromRequest(req);
     const pioneerUid = String(piData.user_uid || (session && session.uid) || meta.user_uid || '').trim();
     const username = (session && session.username) || String(meta.username || 'Pioneer').replace(/^@/, '');
-    const paymentType = (type === 'radiora_superchat' || meta.type === 'radiora_superchat')
-      ? 'superchat'
-      : 'subscription';
     const resolvedPlanId = planId || meta.plan_id || 'plan_1y';
-    const amountPi = Number(piData.amount || (paymentType === 'superchat' ? SUPERCHAT_PRICE_PI : (SUBSCRIPTION_PLANS[resolvedPlanId] && SUBSCRIPTION_PLANS[resolvedPlanId].pricePi) || 0.00015));
+    const plan = SUBSCRIPTION_PLANS[resolvedPlanId] || SUBSCRIPTION_PLANS.plan_1y;
+    const amountPi = Number(piData.amount || plan.pricePi);
     const network = (process.env.PI_NETWORK || 'testnet').toLowerCase() === 'mainnet' ? 'mainnet' : 'testnet';
-
-    let entitlement = null;
-    let publishedMessage = null;
-    let piNotifyDelivered = false;
 
     const now = Date.now();
     const nowIso = new Date(now).toISOString();
 
-    if (paymentType === 'subscription') {
-      const plan = SUBSCRIPTION_PLANS[resolvedPlanId] || SUBSCRIPTION_PLANS.plan_1y;
-      let existingExpiresMs = 0;
-
-      if (isSupabaseConfigured() && pioneerUid) {
-        const curEnt = await selectRows('radiora_entitlements', `pioneer_uid=eq.${encodeURIComponent(pioneerUid)}&limit=1`);
-        if (curEnt.ok && Array.isArray(curEnt.data) && curEnt.data[0] && curEnt.data[0].expires_at) {
-          existingExpiresMs = new Date(curEnt.data[0].expires_at).getTime();
-        }
+    // 2. Compute entitlement (cumulative renewal: never lose remaining days)
+    let existingExpiresMs = 0;
+    if (isSupabaseConfigured() && pioneerUid) {
+      const curEnt = await selectRows('radiora_entitlements', `pioneer_uid=eq.${encodeURIComponent(pioneerUid)}&limit=1`);
+      if (curEnt.ok && Array.isArray(curEnt.data) && curEnt.data[0] && curEnt.data[0].expires_at) {
+        existingExpiresMs = new Date(curEnt.data[0].expires_at).getTime();
       }
+    }
 
-      const baseMs = existingExpiresMs > now ? existingExpiresMs : now;
-      const expiresAtMs = plan.isLifetime ? null : baseMs + plan.durationDays * 24 * 60 * 60 * 1000;
-      const expiresAtIso = expiresAtMs ? new Date(expiresAtMs).toISOString() : null;
+    const baseMs = existingExpiresMs > now ? existingExpiresMs : now;
+    const expiresAtMs = plan.isLifetime ? null : baseMs + plan.durationDays * 24 * 60 * 60 * 1000;
+    const entitlement = {
+      active: true,
+      planId: plan.id,
+      isLifetime: plan.isLifetime,
+      expiresAt: expiresAtMs,
+      txid
+    };
 
-      entitlement = {
-        active: true,
-        planId: plan.id,
-        isLifetime: plan.isLifetime,
-        expiresAt: expiresAtMs,
-        txid
-      };
+    // 3. Persist FIRST (users -> payments -> entitlements, FK order) so the unlock is never lost
+    let persisted = !isSupabaseConfigured();
+    if (isSupabaseConfigured() && pioneerUid) {
+      const userRes = await upsertRow('radiora_users', {
+        pioneer_uid: pioneerUid,
+        username,
+        updated_at: nowIso
+      }, 'pioneer_uid');
 
-      const notifTitle = plan.isLifetime ? 'Radiora — Lifetime VIP Pass Activated' : `Radiora — ${plan.nameEn} Activated`;
-      const notifBody = plan.isLifetime
-        ? `Your Radiora Lifetime VIP Pass (${plan.pricePi} π) is active. Open Radiora in Pi Browser to enjoy unlimited stations.`
-        : `Your Radiora ${plan.nameEn} (${plan.pricePi} π) is active for ${plan.durationDays} days. Open Radiora in Pi Browser to listen.`;
+      const payRes = await upsertRow('radiora_payments', {
+        payment_id: paymentId,
+        pioneer_uid: pioneerUid,
+        username,
+        payment_type: 'subscription',
+        plan_id: plan.id,
+        amount_pi: amountPi,
+        txid,
+        status: 'completed',
+        network,
+        metadata: meta,
+        completed_at: nowIso
+      }, 'payment_id');
 
-      if (pioneerUid) {
-        const notifyRes = await sendPiInAppNotification({
-          userUid: pioneerUid,
-          title: notifTitle,
-          body: notifBody,
-          subroute: '/'
-        });
-        piNotifyDelivered = Boolean(notifyRes.delivered);
+      const entRes = await upsertRow('radiora_entitlements', {
+        pioneer_uid: pioneerUid,
+        plan_id: plan.id,
+        is_lifetime: plan.isLifetime,
+        expires_at: expiresAtMs ? new Date(expiresAtMs).toISOString() : null,
+        last_payment_id: paymentId,
+        last_txid: txid,
+        updated_at: nowIso
+      }, 'pioneer_uid');
+
+      persisted = Boolean(userRes.ok && payRes.ok && entRes.ok);
+      if (!persisted) {
+        console.error('[Radiora Complete] Persist failed:', userRes.status, payRes.status, entRes.status);
       }
+    }
 
-      // Notify Radiora Admin in Pi App Notification Center when another Pioneer completes a payment
-      const adminUid = getAdminUid();
-      if (adminUid && adminUid !== pioneerUid) {
-        const adminTitle = 'Radiora — New Pass Payment';
-        const adminBody = `@${username} activated ${plan.nameEn} (${plan.pricePi} π) on Radiora.`;
-        const adminNotify = await sendPiInAppNotification({
+    // 4. Notifications AFTER the unlock is saved (bounded to ~3s each, in parallel, never blocking the Pass)
+    const notifTitle = plan.isLifetime ? 'Radiora — Lifetime VIP Pass Activated' : `Radiora — ${plan.nameEn} Activated`;
+    const notifBody = plan.isLifetime
+      ? `Your Radiora Lifetime VIP Pass (${plan.pricePi} π) is active. Open Radiora in Pi Browser to enjoy unlimited stations.`
+      : `Your Radiora ${plan.nameEn} (${plan.pricePi} π) is active for ${plan.durationDays} days. Open Radiora in Pi Browser to listen.`;
+
+    const adminUid = getAdminUid();
+    const [userNotify, adminNotify] = await Promise.all([
+      pioneerUid
+        ? sendPiInAppNotification({ userUid: pioneerUid, title: notifTitle, body: notifBody, subroute: '/' })
+        : Promise.resolve({ delivered: false }),
+      (adminUid && adminUid !== pioneerUid)
+        ? sendPiInAppNotification({
           userUid: adminUid,
-          title: adminTitle,
-          body: adminBody,
+          title: 'Radiora — New Pass Payment',
+          body: `@${username} activated ${plan.nameEn} (${plan.pricePi} π) on Radiora.`,
           subroute: '/'
-        });
-        if (isSupabaseConfigured()) {
-          await insertRow('radiora_notifications', {
-            pioneer_uid: adminUid,
-            type: 'admin_payment',
-            title: adminTitle,
-            body: adminBody,
-            pi_notify_sent: Boolean(adminNotify.delivered)
-          });
-        }
-      }
+        })
+        : Promise.resolve({ delivered: false })
+    ]);
 
-      if (isSupabaseConfigured() && pioneerUid) {
-        await upsertRow('radiora_users', {
-          pioneer_uid: pioneerUid,
-          username,
-          updated_at: nowIso
-        }, 'pioneer_uid');
-
-        await upsertRow('radiora_payments', {
-          payment_id: paymentId,
-          pioneer_uid: pioneerUid,
-          username,
-          payment_type: 'subscription',
-          plan_id: plan.id,
-          amount_pi: amountPi,
-          txid,
-          status: 'completed',
-          network,
-          metadata: meta,
-          completed_at: nowIso
-        }, 'payment_id');
-
-        await upsertRow('radiora_entitlements', {
-          pioneer_uid: pioneerUid,
-          plan_id: plan.id,
-          is_lifetime: plan.isLifetime,
-          expires_at: expiresAtIso,
-          last_payment_id: paymentId,
-          last_txid: txid,
-          updated_at: nowIso
-        }, 'pioneer_uid');
-
-        await insertRow('radiora_notifications', {
+    if (isSupabaseConfigured()) {
+      const rows = [];
+      if (pioneerUid) {
+        rows.push(insertRow('radiora_notifications', {
           pioneer_uid: pioneerUid,
           type: 'pass_activated',
           title: notifTitle,
           body: notifBody,
-          pi_notify_sent: piNotifyDelivered
-        });
+          pi_notify_sent: Boolean(userNotify.delivered)
+        }));
       }
-    } else {
-      // Verified On-Air Dedication (SuperChat — anti-scam link stripping + pure-text notification)
-      const rawTextBody = String((req.body && req.body.text) || meta.text || '').trim().slice(0, 280);
-      const textBody = containsExternalLink(rawTextBody) ? '' : rawTextBody;
-      const stationName = String((req.body && req.body.stationName) || meta.station_name || 'Radiora Global').slice(0, 120);
-      const flag = String((req.body && req.body.flag) || '🌍').slice(0, 8);
-      const country = String((req.body && req.body.country) || meta.country || 'Global').slice(0, 60);
-
-      const notifTitle = 'Radiora — On-Air Dedication Published';
-      const notifBody = `Your verified On-Air Dedication (${SUPERCHAT_PRICE_PI} π) is live on Radiora. Open Radiora in Pi Browser to join the debate.`;
-
-      if (pioneerUid) {
-        const notifyRes = await sendPiInAppNotification({
-          userUid: pioneerUid,
-          title: notifTitle,
-          body: notifBody,
-          subroute: '/'
-        });
-        piNotifyDelivered = Boolean(notifyRes.delivered);
-      }
-
-      const adminUid = getAdminUid();
       if (adminUid && adminUid !== pioneerUid) {
-        const adminTitle = 'Radiora — New On-Air Dedication';
-        const adminBody = `@${username} published a verified On-Air Dedication (${SUPERCHAT_PRICE_PI} π) on Radiora.`;
-        const adminNotify = await sendPiInAppNotification({
-          userUid: adminUid,
-          title: adminTitle,
-          body: adminBody,
-          subroute: '/'
-        });
-        if (isSupabaseConfigured()) {
-          await insertRow('radiora_notifications', {
-            pioneer_uid: adminUid,
-            type: 'admin_payment',
-            title: adminTitle,
-            body: adminBody,
-            pi_notify_sent: Boolean(adminNotify.delivered)
-          });
-        }
+        rows.push(insertRow('radiora_notifications', {
+          pioneer_uid: adminUid,
+          type: 'admin_payment',
+          title: 'Radiora — New Pass Payment',
+          body: `@${username} activated ${plan.nameEn} (${plan.pricePi} π) on Radiora.`,
+          pi_notify_sent: Boolean(adminNotify.delivered)
+        }));
       }
-
-      if (isSupabaseConfigured() && pioneerUid) {
-        await upsertRow('radiora_users', {
-          pioneer_uid: pioneerUid,
-          username,
-          updated_at: nowIso
-        }, 'pioneer_uid');
-
-        await upsertRow('radiora_payments', {
-          payment_id: paymentId,
-          pioneer_uid: pioneerUid,
-          username,
-          payment_type: 'superchat',
-          plan_id: null,
-          amount_pi: amountPi,
-          txid,
-          status: 'completed',
-          network,
-          metadata: meta,
-          completed_at: nowIso
-        }, 'payment_id');
-
-        if (textBody) {
-          const msgRes = await insertRow('radiora_livechat_messages', {
-            pioneer_uid: pioneerUid,
-            username: username.startsWith('@') ? username : `@${username}`,
-            flag,
-            country,
-            station_name: stationName,
-            body: textBody,
-            is_superchat: true,
-            amount_pi: SUPERCHAT_PRICE_PI,
-            payment_id: paymentId,
-            txid
-          });
-          if (msgRes.ok && Array.isArray(msgRes.data) && msgRes.data[0]) {
-            publishedMessage = msgRes.data[0];
-          }
-        }
-
-        await insertRow('radiora_notifications', {
-          pioneer_uid: pioneerUid,
-          type: 'dedication_published',
-          title: notifTitle,
-          body: notifBody,
-          pi_notify_sent: piNotifyDelivered
-        });
-      }
+      await Promise.allSettled(rows);
     }
 
     return res.status(200).json({
@@ -252,10 +200,10 @@ module.exports = async function handler(req, res) {
       paymentId,
       txid,
       status: 'completed',
-      paymentType,
+      paymentType: 'subscription',
+      persisted,
       entitlement,
-      publishedMessage,
-      piNotifyDelivered
+      piNotifyDelivered: Boolean(userNotify.delivered)
     });
   } catch (err) {
     console.error('[Radiora Complete] Error:', err.message);

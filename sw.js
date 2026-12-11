@@ -1,7 +1,7 @@
-// Radiora • Service Worker v7.0
+// Radiora • Service Worker v7.1
 // Fast App Shell Cache + Lazy On-Demand Logo Caching (Never blocks 1st load!)
 
-const CACHE_NAME = 'radiora-v7.0';
+const CACHE_NAME = 'radiora-v7.1';
 const PRECACHE_ASSETS = [
   './',
   './index.html',

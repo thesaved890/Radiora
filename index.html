@@ -27,7 +27,7 @@
   <script src="https://sdk.minepi.com/pi-sdk.js"></script>
 
   <!-- Stylesheet -->
-  <link rel="stylesheet" href="style.css?v=7.0">
+  <link rel="stylesheet" href="style.css?v=7.1">
 </head>
 <body>
 
@@ -556,6 +556,14 @@
         <span>🌐</span>
         <span data-i18n="openPiBrowserCta">Open in Pi Browser</span>
       </a>
+      <div id="authQrBlock" class="auth-qr-block" style="display: none;">
+        <div class="auth-qr-title" data-i18n="authQrTitle">Scan with your phone</div>
+        <div class="auth-qr-frame"><img id="authQrImg" alt="QR Code" width="150" height="150" /></div>
+        <p class="auth-qr-hint" data-i18n="authQrHint">Scan this QR code with your phone camera to open Radiora in Pi Browser, then tap Pi Sign-In.</p>
+        <button type="button" id="authCopyLinkBtn" class="auth-copy-btn">
+          <span>📋</span> <span id="authCopyLinkLabel" data-i18n="authCopyLink">Copy Pi link</span>
+        </button>
+      </div>
       <p id="openPiBrowserNote" class="pi-browser-note" style="display: none;" data-i18n="openPiBrowserNote">
         Sign-in and Pi Wallet payments run natively inside Pi Browser.
       </p>
@@ -681,8 +689,8 @@
   </div>
 
   <!-- SCRIPTS (deferred; catalog loads instantaneously via localStorage + Edge CDN /api/stations) -->
-  <script defer src="translations.js?v=7.0"></script>
-  <script defer src="search-directory.js?v=7.0"></script>
-  <script defer src="app.js?v=7.0"></script>
+  <script defer src="translations.js?v=7.1"></script>
+  <script defer src="search-directory.js?v=7.1"></script>
+  <script defer src="app.js?v=7.1"></script>
 </body>
 </html>

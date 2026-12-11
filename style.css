@@ -2391,6 +2391,84 @@ button.chat-msg-status.failed {
   color: #ffffff;
 }
 
+.auth-qr-block {
+  text-align: center;
+  margin: 4px 0 10px;
+}
+
+.auth-qr-title {
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--pi-gold);
+  margin-bottom: 8px;
+}
+
+.auth-qr-frame {
+  display: inline-block;
+  padding: 8px;
+  background: #ffffff;
+  border: 3px solid rgba(230, 184, 76, 0.55);
+  border-radius: 14px;
+}
+
+.auth-qr-frame img {
+  display: block;
+  width: 150px;
+  height: 150px;
+}
+
+.auth-qr-hint {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  margin: 8px auto 8px;
+  max-width: 300px;
+}
+
+.auth-copy-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  color: #e6ecf5;
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+
+.auth-copy-btn:hover {
+  border-color: var(--pi-gold);
+  color: #ffffff;
+}
+
+/* Compact Pass modal on wide/short windows (PC, Pi Desktop SoloHost): 2x2 grid so the close button stays visible */
+@media (min-width: 540px) {
+  #receiverModal .receiver-modal-card {
+    max-width: 640px;
+    padding: 18px 20px;
+  }
+  #receiverModal .subscription-plans-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  #receiverModal .receiver-features-list {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+  #receiverModal .receiver-modal-desc {
+    margin-bottom: 10px;
+  }
+}
+
+@media (max-height: 720px) {
+  #receiverModal .receiver-features-list {
+    display: none;
+  }
+}
+
 .receiver-cancel-btn {
   width: 100%;
   background: rgba(255, 255, 255, 0.05);

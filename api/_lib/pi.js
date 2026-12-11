@@ -133,6 +133,22 @@ async function completePiPayment(paymentId, txid) {
   return { ok: res.ok, status: res.status, data };
 }
 
+async function cancelPiPayment(paymentId) {
+  const apiKey = getPiApiKey();
+  if (!apiKey) return { ok: false, status: 500, error: 'PI_API_KEY is not configured' };
+
+  const res = await fetchWithRetry(`${PI_API_BASE}/payments/${encodeURIComponent(paymentId)}/cancel`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Key ${apiKey}`,
+      'Content-Type': 'application/json'
+    }
+  }, { maxAttempts: 2, timeoutMs: 8000 });
+
+  const data = await safeJson(res);
+  return { ok: res.ok, status: res.status, data };
+}
+
 // Anti-scam / anti-phishing link detector (blocks external URLs in community messages & dedications)
 function containsExternalLink(text) {
   if (!text || typeof text !== 'string') return false;
@@ -165,7 +181,7 @@ async function sendPiInAppNotification({ userUid, title, body, subroute = '/' })
           }
         ]
       })
-    }, { maxAttempts: 2, timeoutMs: 7000 });
+    }, { maxAttempts: 1, timeoutMs: 3000 });
 
     const data = await safeJson(res);
     const delivered = Boolean(
@@ -288,6 +304,7 @@ module.exports = {
   getPiPayment,
   approvePiPayment,
   completePiPayment,
+  cancelPiPayment,
   sendPiInAppNotification,
   containsExternalLink,
   getAdminUid,

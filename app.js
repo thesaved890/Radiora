@@ -249,6 +249,10 @@ document.addEventListener("DOMContentLoaded", () => {
   const authGateIcon = document.getElementById("authGateIcon");
   const authGateBtnLabel = document.getElementById("authGateBtnLabel");
   const openPiBrowserLink = document.getElementById("openPiBrowserLink");
+  const authQrBlock = document.getElementById("authQrBlock");
+  const authQrImg = document.getElementById("authQrImg");
+  const authCopyLinkBtn = document.getElementById("authCopyLinkBtn");
+  const authCopyLinkLabel = document.getElementById("authCopyLinkLabel");
   const openPiBrowserNote = document.getElementById("openPiBrowserNote");
   const closeAuthGateBtn = document.getElementById("closeAuthGateBtn");
 
@@ -2273,14 +2277,17 @@ document.addEventListener("DOMContentLoaded", () => {
             headers: getAuthHeaders(),
             body: JSON.stringify({ paymentId: paymentId, planId: currentPlan.id })
           }, 3)
-          .then(function(res) { return res.json(); })
-          .then(function(data) {
-            if (data && data.error) {
-              console.warn("[Radiora Payment] Approval warning:", data.error);
+          .then(function(res) { return res.json().then(function(d) { return { ok: res.ok, status: res.status, data: d }; }); })
+          .then(function(r) {
+            if (!r.ok || (r.data && r.data.error)) {
+              console.warn("[Radiora Payment] Approval failed:", r.status, r.data);
+              const code = r.data && r.data.code ? ` ${r.data.code}` : "";
+              showToast(`${tStr("paymentApprovalFailed")} (${r.status}${code})`, "error");
             }
           })
           .catch(function(err) {
             console.error("[Radiora Payment] Approval network error:", err);
+            showToast(tStr("paymentApprovalFailed"), "error");
           });
         },
         onReadyForServerCompletion: function(paymentId, txid) {
@@ -2295,10 +2302,10 @@ document.addEventListener("DOMContentLoaded", () => {
             return res.json();
           })
           .then(function(data) {
-            completeReceiverActivation(txid, currentPlan.id);
             if (data && data.entitlement) {
               syncServerEntitlement(data.entitlement);
             }
+            completeReceiverActivation(txid, currentPlan.id);
             fetchNotifications();
           })
           .catch(function(err) {
@@ -2338,6 +2345,8 @@ document.addEventListener("DOMContentLoaded", () => {
     localStorage.setItem("radiora_receiver_activated", "true");
     if (subData.txid) localStorage.setItem("radiora_receiver_txid", subData.txid);
     updateReceiverLicenseUI();
+    renderStations();
+    if (typeof renderFavoritesSection === "function") renderFavoritesSection();
   }
 
   // ============================================================
@@ -2741,6 +2750,13 @@ document.addEventListener("DOMContentLoaded", () => {
     const outsidePi = !isInsidePiBrowser();
     if (openPiBrowserLink) openPiBrowserLink.style.display = outsidePi ? "flex" : "none";
     if (openPiBrowserNote) openPiBrowserNote.style.display = outsidePi ? "block" : "none";
+    // Outside Pi Browser (PC / Pi Desktop SoloHost): show QR code, hide the native sign-in button
+    if (authQrBlock) authQrBlock.style.display = outsidePi ? "block" : "none";
+    if (authGateConnectBtn) authGateConnectBtn.style.display = outsidePi ? "none" : "flex";
+    if (outsidePi && authQrImg) {
+      const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&margin=8&data=${encodeURIComponent(piDeepLink)}`;
+      if (authQrImg.getAttribute("src") !== qrSrc) authQrImg.setAttribute("src", qrSrc);
+    }
   }
 
   function updateAuthUI() {
@@ -2946,15 +2962,34 @@ document.addEventListener("DOMContentLoaded", () => {
   async function authenticateWithPiSdk() {
     const onIncompletePaymentFound = function(payment) {
       console.log("[Radiora] Incomplete payment found:", payment && payment.identifier);
-      if (payment && payment.identifier && payment.transaction && payment.transaction.txid) {
+      if (!payment || !payment.identifier) return;
+      if (payment.transaction && payment.transaction.txid) {
+        // Paid on-chain but not completed server-side -> finish it and unlock the Pass
         fetchWithRetry("/api/pi/complete", {
           method: "POST",
           headers: getAuthHeaders(),
-          body: JSON.stringify({ paymentId: payment.identifier, txid: payment.transaction.txid })
-        }, 3).then(function(res) {
-          if (res.ok) completeReceiverActivation(payment.transaction.txid);
-        }).catch(function(err) {
-          console.error("[Radiora] Incomplete payment recovery error:", err);
+          body: JSON.stringify({
+            paymentId: payment.identifier,
+            txid: payment.transaction.txid,
+            planId: payment.metadata && payment.metadata.plan_id
+          })
+        }, 3).then(function(res) { return res.ok ? res.json() : null; })
+          .then(function(data) {
+            if (data && data.entitlement) {
+              syncServerEntitlement(data.entitlement);
+              showToast(`📻 ${tStr("paymentRecovered")}`);
+            }
+          }).catch(function(err) {
+            console.error("[Radiora] Incomplete payment recovery error:", err);
+          });
+      } else {
+        // Stuck without a transaction: cancel it so a new payment can start (otherwise Pi blocks new payments)
+        fetchWithRetry("/api/pi/complete", {
+          method: "POST",
+          headers: getAuthHeaders(),
+          body: JSON.stringify({ paymentId: payment.identifier, action: "cancel" })
+        }, 2).catch(function(err) {
+          console.error("[Radiora] Stuck payment cancel error:", err);
         });
       }
     };
@@ -2979,12 +3014,10 @@ document.addEventListener("DOMContentLoaded", () => {
     // Strict anti-double-click lock
     if (state.authInFlight) return;
 
-    if (!window.Pi || !window.Pi.authenticate || !isInsidePiBrowser()) {
+    // Outside Pi Browser (PC / Pi Desktop SoloHost): show QR code instead of an endless spinner
+    if (!isInsidePiBrowser() || !window.Pi || !window.Pi.authenticate) {
       openAuthGateModal();
-      if (!window.Pi || !window.Pi.authenticate) {
-        showToast(tStr("openInPiBrowserAuth"), "error");
-        return;
-      }
+      return;
     }
 
     setAuthLoadingState(true);
@@ -3071,6 +3104,18 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   if (closeAuthGateBtn) {
     closeAuthGateBtn.addEventListener("click", closeAuthGateModal);
+  }
+  if (authCopyLinkBtn) {
+    authCopyLinkBtn.addEventListener("click", async () => {
+      const sub = (state.pinetSubdomain || "radiora").replace(/[^a-z0-9-]/gi, "") || "radiora";
+      const link = `pi://${sub}.pinet.com`;
+      try {
+        await navigator.clipboard.writeText(link);
+        showToast(tStr("authLinkCopied"));
+      } catch {
+        showToast(link);
+      }
+    });
   }
   if (authGateModal) {
     authGateModal.addEventListener("click", (e) => {
