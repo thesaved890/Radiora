@@ -2365,17 +2365,48 @@ button.chat-msg-status.failed {
   background: #ffc24c;
 }
 
-.receiver-cancel-btn {
-  background: transparent;
-  border: none;
-  color: var(--text-muted);
-  font-size: 0.82rem;
+.modal-top-close-btn {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #e6ecf5;
+  font-size: 0.95rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
-  padding: 6px 12px;
-  transition: color 0.2s ease;
+  z-index: 5;
+  transition: all 0.18s ease;
+}
+
+.modal-top-close-btn:hover {
+  background: rgba(230, 184, 76, 0.2);
+  border-color: var(--pi-gold);
+  color: #ffffff;
+}
+
+.receiver-cancel-btn {
+  width: 100%;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 12px;
+  color: #e6ecf5;
+  font-size: 0.94rem;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 11px 16px;
+  transition: all 0.2s ease;
 }
 
 .receiver-cancel-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(230, 184, 76, 0.45);
   color: #ffffff;
 }
 

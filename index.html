@@ -27,7 +27,7 @@
   <script src="https://sdk.minepi.com/pi-sdk.js"></script>
 
   <!-- Stylesheet -->
-  <link rel="stylesheet" href="style.css?v=6.9">
+  <link rel="stylesheet" href="style.css?v=7.0">
 </head>
 <body>
 
@@ -504,6 +504,7 @@
        ============================================================ -->
   <div class="receiver-modal-overlay" id="pingModal" style="display: none;">
     <div class="receiver-modal-card">
+      <button type="button" class="modal-top-close-btn" data-close-modal="ping" aria-label="Close">✕</button>
       <div class="receiver-modal-icon">🎧</div>
       <h3 class="receiver-modal-title" data-i18n="pingModalTitle">Invite a Pioneer to Listen</h3>
       <p class="receiver-modal-desc" data-i18n="pingModalDesc">
@@ -536,6 +537,7 @@
        ============================================================ -->
   <div class="receiver-modal-overlay" id="authGateModal" style="display: none;">
     <div class="receiver-modal-card">
+      <button type="button" class="modal-top-close-btn" data-close-modal="auth" aria-label="Close">✕</button>
       <div class="receiver-modal-icon">
         <img src="icon-192.png" alt="Radiora" style="width: 70px; height: 70px; border-radius: 18px; box-shadow: 0 0 20px rgba(243, 180, 63, 0.4); display: block; margin: 0 auto;" />
       </div>
@@ -569,6 +571,7 @@
        ============================================================ -->
   <div class="receiver-modal-overlay" id="profileModal" style="display: none;">
     <div class="receiver-modal-card">
+      <button type="button" class="modal-top-close-btn" data-close-modal="profile" aria-label="Close">✕</button>
       <div id="profileAvatarPreview" class="profile-avatar-preview">PI</div>
       <h3 class="receiver-modal-title" data-i18n="profileTitle">Pioneer Profile</h3>
       <p id="profileUsernameDisplay" class="receiver-modal-desc" style="margin-bottom: 6px; font-weight: 700; color: var(--pi-gold);">@Pioneer</p>
@@ -597,6 +600,7 @@
        ============================================================ -->
   <div class="receiver-modal-overlay" id="receiverModal">
     <div class="receiver-modal-card">
+      <button type="button" class="modal-top-close-btn" data-close-modal="receiver" aria-label="Close">✕</button>
       <div class="receiver-modal-icon">
         <img src="icon-192.png" alt="Radiora" style="width: 56px; height: 56px; border-radius: 14px; display: block; margin: 0 auto;" />
       </div>
@@ -677,8 +681,8 @@
   </div>
 
   <!-- SCRIPTS (deferred; catalog loads instantaneously via localStorage + Edge CDN /api/stations) -->
-  <script defer src="translations.js?v=6.9"></script>
-  <script defer src="search-directory.js?v=6.9"></script>
-  <script defer src="app.js?v=6.9"></script>
+  <script defer src="translations.js?v=7.0"></script>
+  <script defer src="search-directory.js?v=7.0"></script>
+  <script defer src="app.js?v=7.0"></script>
 </body>
 </html>

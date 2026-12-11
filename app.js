@@ -3150,6 +3150,23 @@ document.addEventListener("DOMContentLoaded", () => {
   if (closeReceiverBtn) {
     closeReceiverBtn.addEventListener("click", closeReceiverModal);
   }
+  document.querySelectorAll("[data-close-modal]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = btn.getAttribute("data-close-modal");
+      if (target === "receiver") closeReceiverModal();
+      if (target === "auth") closeAuthGateModal();
+      if (target === "profile") closeProfileModal();
+      if (target === "ping") closePingModal();
+    });
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      closeReceiverModal();
+      closeAuthGateModal();
+      closeProfileModal();
+      closePingModal();
+    }
+  });
   if (receiverModal) {
     receiverModal.addEventListener("click", (e) => {
       if (e.target === receiverModal) closeReceiverModal();
