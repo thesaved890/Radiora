@@ -443,6 +443,18 @@ body {
   border-color: rgba(230, 184, 76, 0.45);
 }
 
+.badge-pill-action {
+  border-color: rgba(230, 184, 76, 0.52);
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.badge-pill-action:hover {
+  transform: translateY(-1px);
+  border-color: var(--pi-gold);
+  box-shadow: 0 0 14px rgba(230, 184, 76, 0.28);
+}
+
 .badge-val {
   font-size: 1.12rem;
   font-weight: 800;
@@ -1946,6 +1958,8 @@ button.chat-msg-status.failed {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
   background: rgba(230, 184, 76, 0.18);
   border: 1px solid var(--pi-gold);
   color: var(--pi-gold);

@@ -201,6 +201,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const chipsContainer = document.getElementById("chipsContainer");
   const continentPills = document.getElementById("continentPills");
   const heroSection = document.getElementById("heroSection");
+  const heroPassBadge = document.getElementById("heroPassBadge");
   const searchSection = document.getElementById("searchSection");
   const showMoreCatalogBtn = document.getElementById("showMoreCatalogBtn");
   const loadMoreBtn = document.getElementById("loadMoreBtn");
@@ -1221,6 +1222,22 @@ document.addEventListener("DOMContentLoaded", () => {
           localStorage.setItem("radiora_pinet_subdomain", data.pinetSubdomain);
           updatePiBrowserDeepLink();
         }
+        // SoloHost support: on 127.0.0.1 / localhost, align Pi SDK sandbox flag with container PI_NETWORK
+        if (
+          window.Pi &&
+          (hostname === "127.0.0.1" || hostname === "localhost") &&
+          !forceSandbox &&
+          !forceMainnet &&
+          typeof data.network === "string"
+        ) {
+          const targetSandbox = data.network.toLowerCase() !== "mainnet";
+          if (targetSandbox !== isSandbox) {
+            try {
+              window.Pi.init({ version: "2.0", sandbox: targetSandbox });
+              console.log(`[Radiora SoloHost] Pi SDK aligned to ${targetSandbox ? "Testnet" : "Mainnet"}.`);
+            } catch {}
+          }
+        }
         writeCachedCatalog(data.stations);
       }
     } catch (err) {
@@ -1457,6 +1474,8 @@ document.addEventListener("DOMContentLoaded", () => {
     if (minimizePlayerBtn) minimizePlayerBtn.title = t.minimizePlayerTitle;
     if (miniExpandBtn) miniExpandBtn.title = t.expandPlayerTitle;
     if (miniStopBtn) miniStopBtn.title = t.stopStationTitle;
+    if (heroPassBadge) heroPassBadge.title = t.trialUnlockNowTitle;
+    if (trialCountdownBadge) trialCountdownBadge.title = t.trialUnlockNowTitle;
     if (pingUsernameInput) pingUsernameInput.placeholder = t.pingUsernamePlaceholder;
     if (countrySelect && countrySelect.options[0]) {
       countrySelect.options[0].textContent = `🌍 ${t.allCountries}`;
@@ -3138,6 +3157,27 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   if (openReceiverModalFromSettingsBtn) {
     openReceiverModalFromSettingsBtn.addEventListener("click", openReceiverModal);
+  }
+  if (heroPassBadge) {
+    heroPassBadge.addEventListener("click", openReceiverModal);
+    heroPassBadge.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        openReceiverModal();
+      }
+    });
+  }
+  if (trialCountdownBadge) {
+    trialCountdownBadge.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openReceiverModal();
+    });
+    trialCountdownBadge.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        openReceiverModal();
+      }
+    });
   }
 
   // ============================================================

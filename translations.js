@@ -146,6 +146,7 @@ const TRANSLATIONS = {
     pwaIosGuide: "On iPhone / iPad: tap Share in Safari, then 'Add to Home Screen'.",
     // Trials & Premium Passes (100% Pi-denominated)
     trialBadge: "Trial",
+    trialUnlockNowTitle: "Tap to unlock unlimited listening with Pi",
     trialExpired: "3-min preview ended",
     trialExpiredToast: "Your 3-minute preview for this premium station has ended.",
     trialUnlocked: "Unlocked",
@@ -377,6 +378,7 @@ const TRANSLATIONS = {
     pwaIosGuide: "Sur iPhone / iPad : touchez Partager dans Safari, puis « Sur l'écran d'accueil ».",
     // Trials & Premium Passes (100% Pi-denominated)
     trialBadge: "Essai",
+    trialUnlockNowTitle: "Touchez pour débloquer l'écoute illimitée en Pi",
     trialExpired: "Essai 3 min terminé",
     trialExpiredToast: "Votre période d'essai de 3 minutes pour cette station premium est terminée.",
     trialUnlocked: "Débloqué",

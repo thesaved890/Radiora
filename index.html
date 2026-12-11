@@ -27,7 +27,7 @@
   <script src="https://sdk.minepi.com/pi-sdk.js"></script>
 
   <!-- Stylesheet -->
-  <link rel="stylesheet" href="style.css?v=6.8">
+  <link rel="stylesheet" href="style.css?v=6.9">
 </head>
 <body>
 
@@ -147,7 +147,7 @@
           <div class="badge-val">FR | EN</div>
           <div class="badge-lbl" data-i18n="badgeBilingual">Bilingual</div>
         </div>
-        <div class="badge-pill">
+        <div id="heroPassBadge" class="badge-pill badge-pill-action" role="button" tabindex="0" aria-label="Radiora Access Passes">
           <div class="badge-val">0.00005 π</div>
           <div class="badge-lbl" data-i18n="badgeFrom">Passes from</div>
         </div>
@@ -465,7 +465,7 @@
           <div class="player-status-line">
             <span class="player-status-indicator stopped" id="playerStatusIndicator"></span>
             <span id="playerStatusText" data-i18n="selectStation">Select a station to start listening</span>
-            <span id="trialCountdownBadge" class="trial-countdown-badge" style="display: none;">⏳ 03:00</span>
+            <span id="trialCountdownBadge" class="trial-countdown-badge" role="button" tabindex="0" style="display: none;">⏳ 03:00</span>
           </div>
         </div>
       </div>
@@ -677,8 +677,8 @@
   </div>
 
   <!-- SCRIPTS (deferred; catalog loads instantaneously via localStorage + Edge CDN /api/stations) -->
-  <script defer src="translations.js?v=6.8"></script>
-  <script defer src="search-directory.js?v=6.8"></script>
-  <script defer src="app.js?v=6.8"></script>
+  <script defer src="translations.js?v=6.9"></script>
+  <script defer src="search-directory.js?v=6.9"></script>
+  <script defer src="app.js?v=6.9"></script>
 </body>
 </html>

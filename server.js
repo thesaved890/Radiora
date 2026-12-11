@@ -12,6 +12,31 @@ const ROOT_DIR = __dirname;
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
 const MAX_BODY_BYTES = 512 * 1024; // 512 KB cap (supports 250 KB avatar uploads safely)
 
+function isTestnetEnv() {
+  const net = String(process.env.PI_NETWORK || '').trim().toLowerCase();
+  const sb = String(process.env.PI_SANDBOX || '').trim().toLowerCase();
+  if (net === 'mainnet' || sb === 'false') {
+    return net === 'testnet';
+  }
+  return true;
+}
+
+function hasLocalSecrets() {
+  return Boolean(
+    (process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) ||
+    process.env.PI_API_KEY ||
+    process.env.PI_NETWORK_API_KEY
+  );
+}
+
+function getOfficialUpstreamBase() {
+  const custom = (process.env.RADIORA_BACKEND_URL || '').trim().replace(/\/+$/, '');
+  if (custom) return custom;
+  return isTestnetEnv()
+    ? 'https://radiora-testnet.vercel.app'
+    : 'https://radiora-mainnet.vercel.app';
+}
+
 // Reuse exact serverless API handlers
 const handlers = {
   '/validation-key.txt': require('./api/validation-key'),
@@ -209,7 +234,8 @@ async function handleRequest(req, res) {
       ok: true,
       app: 'radiora',
       version: '1.0.0',
-      network: (process.env.PI_NETWORK || 'testnet').toLowerCase(),
+      mode: hasLocalSecrets() ? 'standalone' : 'solohost-bridge',
+      network: isTestnetEnv() ? 'testnet' : 'mainnet',
       port: PORT
     });
     return;
@@ -217,6 +243,44 @@ async function handleRequest(req, res) {
 
   const apiHandler = handlers[pathname];
   if (apiHandler) {
+    // Zero-secret SoloHost mode (like Cinova): serve /api/stations locally at 0ms,
+    // and securely relay stateful DB/Pi API calls to the official Radiora cloud backend.
+    if (!hasLocalSecrets() && pathname !== '/api/stations') {
+      if (req.method === 'OPTIONS') {
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+        res.status(200).end();
+        return;
+      }
+      try {
+        const rawBody = (req.method === 'GET' || req.method === 'HEAD') ? undefined : await readJsonBody(req);
+        const upstreamUrl = `${getOfficialUpstreamBase()}${pathname}${parsedUrl.search || ''}`;
+        const fwdHeaders = { 'Content-Type': 'application/json' };
+        if (req.headers && req.headers.authorization) {
+          fwdHeaders.Authorization = req.headers.authorization;
+        }
+        const upstreamRes = await fetch(upstreamUrl, {
+          method: req.method,
+          headers: fwdHeaders,
+          body: rawBody !== undefined ? JSON.stringify(rawBody) : undefined
+        });
+        const contentType = upstreamRes.headers.get('content-type') || 'application/json; charset=utf-8';
+        const cacheControl = upstreamRes.headers.get('cache-control') || 'no-store';
+        const text = await upstreamRes.text();
+        res.setHeader('Content-Type', contentType);
+        res.setHeader('Cache-Control', cacheControl);
+        res.status(upstreamRes.status).send(text);
+      } catch (err) {
+        if (err && err.message === 'PAYLOAD_TOO_LARGE') {
+          res.status(413).json({ error: 'Payload too large' });
+          return;
+        }
+        console.error(`[Radiora SoloHost Bridge] Upstream error on ${pathname}:`, err.message);
+        res.status(502).json({ error: 'Upstream Radiora backend temporarily unreachable' });
+      }
+      return;
+    }
     req.query = Object.fromEntries(parsedUrl.searchParams.entries());
     try {
       req.body = await readJsonBody(req);
