@@ -188,7 +188,7 @@ function serveStaticFile(req, res, pathname) {
   });
 }
 
-const server = http.createServer(async (req, res) => {
+async function handleRequest(req, res) {
   applySecurityHeaders(res);
   enhanceResponse(res);
 
@@ -202,8 +202,8 @@ const server = http.createServer(async (req, res) => {
 
   const pathname = parsedUrl.pathname;
 
-  // Dedicated SoloHost / Docker healthcheck endpoint
-  if (pathname === '/health') {
+  // Dedicated SoloHost / Docker healthcheck endpoints (/health and /api/health)
+  if (pathname === '/health' || pathname === '/api/health') {
     res.setHeader('Cache-Control', 'no-store');
     res.status(200).json({
       ok: true,
@@ -246,15 +246,36 @@ const server = http.createServer(async (req, res) => {
   }
 
   serveStaticFile(req, res, pathname);
-});
+}
+
+const server = http.createServer(handleRequest);
+let soloHostInternalServer = null;
 
 server.listen(PORT, HOST, () => {
   console.log(`[Radiora] SoloHost server listening on http://${HOST}:${PORT}`);
 });
 
+// Pi Desktop SoloHost maps host port (e.g. 127.0.0.1:18302) -> container port 3000 by default.
+// Bind internal port 3000 alongside 18302 inside containers so both mappings work seamlessly.
+if (PORT !== 3000 && process.env.NODE_ENV === 'production') {
+  soloHostInternalServer = http.createServer(handleRequest);
+  soloHostInternalServer.on('error', (err) => {
+    console.warn(`[Radiora] Secondary internal port 3000 skipped (${err.code || err.message})`);
+    soloHostInternalServer = null;
+  });
+  soloHostInternalServer.listen(3000, HOST, () => {
+    console.log(`[Radiora] SoloHost internal bridge port listening on http://${HOST}:3000`);
+  });
+}
+
 function shutdown(signal) {
   console.log(`[Radiora] Received ${signal}, shutting down cleanly...`);
-  server.close(() => process.exit(0));
+  const closePrimary = () => server.close(() => process.exit(0));
+  if (soloHostInternalServer) {
+    soloHostInternalServer.close(closePrimary);
+  } else {
+    closePrimary();
+  }
 }
 
 process.on('SIGTERM', () => shutdown('SIGTERM'));
